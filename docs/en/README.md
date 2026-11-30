@@ -126,7 +126,7 @@ build/bin/supax build
 SULTANC=sultanc bash tests/run.sh
 ```
 
-Supax needs `git` and SultanC from 2026-11-16 or newer: the snapshot that splits the standard library into `core`, `alloc` and `std`.
+Supax needs `git` and SultanC from 2026-11-30 (`SultanC3`) or newer: its sources use the new syntax (`struct`, `enum`, `فشل`, `@@derive`).
 
 <br>
 

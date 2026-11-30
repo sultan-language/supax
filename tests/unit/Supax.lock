@@ -9,6 +9,6 @@ dependencies = ["supax"]
 
 [[package]]
 name = "supax"
-version = "0.1.2"
+version = "0.1.0-dev"
 source = "path"
 path = "../.."

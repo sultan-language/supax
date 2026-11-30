@@ -235,6 +235,6 @@ SULTANC=sultanc bash tests/run.sh
 
 </div>
 
-يحتاج سوباكس إلى `git` في `PATH`، وإلى مترجم السلطان من 2026-11-16 أو أحدث، من `SULTANC` أو من `PATH`.
+يحتاج سوباكس إلى `git` في `PATH`، وإلى مترجم السلطان من 2026-11-30 (`SultanC3`) أو أحدث، من `SULTANC` أو من `PATH`.
 
 </div>

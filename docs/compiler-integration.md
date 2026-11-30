@@ -67,6 +67,33 @@ Verified on this snapshot (built with `./build.sh --bootstrap=wasm`; the previou
 - `tools/install.sh` into an empty home, then `supax new` and `supax run` in Arabic and in English.
 - `supax add nahr@0.1.0-dev` from the index, then building Nahr's Arabic example and serving a request from it.
 
+### SultanC 2026-11-30 (`SultanC3`)
+
+std now derives `Copy` and `Clone` where its types allow, W1 and W2 included (`صنف_خطأ_تومل` is `Copy`, `إصدار_دلالي` is `Clone`), so both workarounds are gone: `وصف_خطأ_تومل` and `تلميح_قيمة_بلا_تنصيص` take the kind by value again, and `src/registry/requirement.sn` copies versions with `استنسخ`. `sultanc fmt` also reformatted seven files whose enum variants the rename tool had separated with `,`; Arabic sources now use `،` there too. Older checkpoints lack those derives, so Supax now needs `SultanC3` or newer. `tests/run.sh` passes 218/218.
+
+### SultanC 2026-11-30 (`SultanC2`)
+
+Only the copy and move diagnostics changed (`SULTANC-OWNERSHIP-USE-AFTER-MOVE` for a move-only value used again; `SULTANC-BOUND-MISSING` for an operator on a type parameter). Supax needs no change: it builds, and `tests/run.sh` passes 218/218. W1 and W2 below were still open (fixed in `SultanC3`).
+
+### The new syntax and derives (SultanC `SultanC_main_20261128_wave012`)
+
+This checkpoint renames keywords, replaces the declaration forms and makes copying explicit (`docs/*/reference/arabic-terminology.md`, "Renamed spellings"; `docs/*/reference/traits.md`). None of the old forms is accepted any more, so Supax needs this checkpoint or newer. The changes to Supax:
+
+- **Renames and forms.** `tools/rename/rename_tokens.py --wave 9` (with `--collisions` and `--constructors` first) rewrote 548 tokens: `نوع T = { … };` → `بنية T { … }`, `نوع T = | … ;` → `تعداد T { … }`, `نتيجة.خطأ` → `نتيجة.فشل`, `اخرج_من_حلقة` → `اخرج`, `تابع_حلقة` → `استمر`. The tool skips folders named `build`, so `src/build/*.sn` was passed by file. Waves 1, 2, 3, 7 and 8 have nothing left.
+- **`std.process.exit`.** `اخرج` is now the `break` keyword, so the Arabic module is `المكتبة.عمليات.خروج` and the function `اخرج_من_البرنامج`. Twenty-one files import that module; none of them calls it, so only the import line changed.
+- **`@@اشتق`.** A struct or enum is `Copy` or `Clone` only through `@@derive`. Supax's own types got what the compiler asked for (`SULTANC-DERIVE-MISSING`, `SULTANC-DERIVE-MEMBER-NOT-IMPLEMENTED`): `نسخ، استنساخ` on `نوع_مرجع_جت`, `مصدر_حزمة` and `محرف_مفكوك`; `استنساخ` on `طلب`, `أمر_سوباكس`, `خيار_بقيمة`, `خيارات_الحل`, `اعتمادية`, `تهجئة`, `مرادف_استيراد`, `حزمة`, `حافة`, `مخطط`, `برنامج`, `هدف_اختبار` and `برنامج_مثبت`.
+- **Two std types without derives.** `صنف_خطأ_تومل` (`alloc/toml/parser.sn`) is not `Copy`, so `وصف_خطأ_تومل` and `تلميح_قيمة_بلا_تنصيص` take it by reference. `إصدار_دلالي` (`alloc/version/semver.sn`) is not `Clone`, so `src/registry/requirement.sn` copies it field by field (`انسخ_إصدارا`). Both were compiler requests, below; fixed in `SultanC3`.
+- **Text Supax writes.** The `supax new --lib` template writes `unit` (English `void` was renamed) and imports `المكتبة.تدقيق.تأكد` (`المكتبة.تصحيح` was renamed). `supax migrate` writes and recognises `وحدة_نمطية` lines (Arabic `وحدة` is now an ordinary word). `tests/run.sh` was updated to match.
+
+Verified on this checkpoint: `tests/run.sh` passes 218/218; Supax builds itself; `supax new` then `supax run` in Arabic and in English; `supax new --lib` then `supax test`  in both languages.
+
+Compiler requests from this checkpoint (both done in `SultanC3`):
+
+| # | Request | Why |
+|---|---|---|
+| W1 | `@@derive(Copy, Clone)` on `صنف_خطأ_تومل` (`alloc/toml/parser.sn`) and on std's other payload-free enums | A payload-free enum is the case `@@derive(Copy, Clone)` is for; without it a caller cannot pass the kind by value or match it twice |
+| W2 | `@@derive(Clone)` on `إصدار_دلالي` (`alloc/version/semver.sn`) | All its fields are `Clone`; without it every package manager copies a version field by field |
+
 ### The Arabic comma (SultanC `SultanC_main_20261125_patterns`)
 
 `sultanc fmt` now writes `،` (U+060C) between list items in an Arabic source and `,` in an English one; both compile. Supax's sources were reformatted with it, and the Arabic `supax new --lib` template writes `اجمع(الأول: عدد، الثاني: عدد)`, so a new library is formatted from the start. `final8` and older compilers reject `،` (`SULTANC-LEX-INVALID-TOKEN`), so Supax now needs this checkpoint or newer. `tests/run.sh` passes 218/218 on it.

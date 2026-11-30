@@ -209,4 +209,4 @@ build/bin/supax build                      # from then on, Supax builds itself
 SULTANC=sultanc bash tests/run.sh
 ```
 
-Supax needs `git` in `PATH` and SultanC from 2026-11-16 or newer, from `SULTANC` or from `PATH`.
+Supax needs `git` in `PATH` and SultanC from 2026-11-30 (`SultanC3`) or newer, from `SULTANC` or from `PATH`.

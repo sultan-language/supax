@@ -7,7 +7,7 @@
 استورد المكتبة.عمليات.الوسائط;
 استورد المكتبة.عمليات.عملية_ابن;
 استورد المكتبة.عمليات.أمر;
-استورد المكتبة.عمليات.اخرج;
+استورد المكتبة.عمليات.خروج;
 استورد المكتبة.تومل.محلل;
 استورد المكتبة.ترميز.سداسي;
 استورد المكتبة.دخ.اطبع_سطر;
@@ -28,7 +28,7 @@
 استورد سوباكس.support.text;
 استورد سوباكس.support.messages;
 
-عام عرف الإصدار(): نص { أرجع «0.1.2»; }
+عام عرف الإصدار(): نص { أرجع «0.1.0-dev»; }
 
 عام عرف المساعدة(): نص {
     أرجع ضم([
@@ -56,7 +56,7 @@
         رسالة(«  package | حزّم    يجهز إصدار الحزمة (HEAD) ويطبع مدخله لفهرس الحزم»، «  package | حزّم    check this release (HEAD) and print its entry for the package index»)، سطر_جديد()،
         رسالة(«  publish | انشر    يفحص الإصدار ويشرح نشره يدويا في الفهرس (حتى يتوفر موقع السجل)»، «  publish | انشر    check this release and explain how to publish it to the index by hand (until the registry website is ready)»)، سطر_جديد()،
         رسالة(«  yank    | اسحب    يسحب إصدارا في نسخة محلية من الفهرس: supax yank [<الاسم>@]<الإصدار> [--undo] [--index <دليل>]»، «  yank    | اسحب    yank a version in a local clone of the index: supax yank [<name>@]<version> [--undo] [--index <dir>]»)، سطر_جديد()،
-        رسالة(«  migrate | رحّل    ينقل [imports-alias] إلى أسطر «وحدة» في ملفات الجذر»، «  migrate | رحّل    move [imports-alias] into module lines in the root files»)، سطر_جديد()،
+        رسالة(«  migrate | رحّل    ينقل [imports-alias] إلى أسطر «وحدة_نمطية» في ملفات الجذر»، «  migrate | رحّل    move [imports-alias] into module lines in the root files»)، سطر_جديد()،
         رسالة(«  build/run --bin <الاسم>  يختار برنامجا من src/bin/<الاسم>.sn»، «  build/run --bin <name>  pick one program from src/bin/<name>.sn»)، سطر_جديد()، سطر_جديد()،
         رسالة(«الخيارات:»، «Options:»)، سطر_جديد()،
         رسالة(«  --dev      مع add و remove: الجدول [dev-dependencies] (للاختبارات وحدها)»، «  --dev      with add and remove: the [dev-dependencies] table (for tests only)»)، سطر_جديد()،
