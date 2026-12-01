@@ -28,7 +28,7 @@
 استورد سوباكس.support.text;
 استورد سوباكس.support.messages;
 
-عام عرف الإصدار(): نص { أرجع «0.1.0-dev»; }
+عام عرف الإصدار(): نص { أرجع «0.1.2»; }
 
 عام عرف المساعدة(): نص {
     أرجع ضم([
@@ -52,6 +52,7 @@
         رسالة(«  uninstall | أزل   يحذف برامج حزمة مثبتة: supax uninstall <الحزمة> [--bin <الاسم>]»، «  uninstall | أزل   remove an installed package's programs: supax uninstall <package> [--bin <name>]»)، سطر_جديد()،
         رسالة(«  clean   | نظف     يحذف الدليل build/»، «  clean   | نظف     remove the build/ directory»)، سطر_جديد()،
         رسالة(«  cache   | مخبأ    info: حجم مخبأ git ومكانه؛ clean: يحذفه (يُجلب من جديد عند الحاجة)»، «  cache   | مخبأ    info: where the git cache is and its size; clean: remove it (refetched when needed)»)، سطر_جديد()،
+        رسالة(«  self    | ذاتي    uninstall: يزيل السلطان كما ثبّته سكربت التثبيت [-y]»، «  self    | ذاتي    uninstall: remove SultanC as the install script installed it [-y]»)، سطر_جديد()،
         رسالة(«  test    | اختبر   يشغّل الاختبارات (@@اختبار): supax test [نص] [--lib | --bin <الاسم> | --test <الاسم>] [--list] [--no-fail-fast]»، «  test    | اختبر   run the tests (@@test): supax test [text] [--lib | --bin <name> | --test <name>] [--list] [--no-fail-fast]»)، سطر_جديد()،
         رسالة(«  package | حزّم    يجهز إصدار الحزمة (HEAD) ويطبع مدخله لفهرس الحزم»، «  package | حزّم    check this release (HEAD) and print its entry for the package index»)، سطر_جديد()،
         رسالة(«  publish | انشر    يفحص الإصدار ويشرح نشره يدويا في الفهرس (حتى يتوفر موقع السجل)»، «  publish | انشر    check this release and explain how to publish it to the index by hand (until the registry website is ready)»)، سطر_جديد()،

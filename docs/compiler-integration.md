@@ -67,6 +67,14 @@ Verified on this snapshot (built with `./build.sh --bootstrap=wasm`; the previou
 - `tools/install.sh` into an empty home, then `supax new` and `supax run` in Arabic and in English.
 - `supax add nahr@0.1.0-dev` from the index, then building Nahr's Arabic example and serving a request from it.
 
+### SultanC 2026-12-01 (`SultanC8`)
+
+`نصي` (`str`, the borrowed text type) is now a reserved word. Supax used it once, as a local name in `src/manifest/manifest.sn`; it is now `قيمته_نص`. Nothing else changed: Supax already finds the compiler beside itself first, and through `std.env.executable` it now resolves links like the compiler does (a Homebrew link finds the archive it came from). `tests/run.sh` passes 218/218 and `sultanc fmt --check` is clean.
+
+`supax self uninstall [-y]` is new (`src/project/self_uninstall.sn`, like `rustup self uninstall`): from its own path `<dir>/versions/<version>/bin/supax`, the layout `install.sh` and `install.ps1` make, it removes `<dir>`, the Supax home and the `PATH` line marked `# SultanC` (the user `Path` entry on Windows, through PowerShell; the folder is deleted by `cmd` after Supax exits, since Windows does not delete a running program). Any other supax (Homebrew, winget, a local build) is refused with where to remove it from. It needs no compiler change. `tests/run.sh`: 224/224.
+
+⚠️ SultanC8 does not build from its seed: the seed imports `path_readlink`, which `bootstrap-wasm/runtime/wasi.c` (and the import table in `bootstrap-wasm/wasm2c/module.c`) does not implement, so `./build.sh` stops at "import path_readlink is not implemented by the WASI host". The checks above used a compiler bootstrapped with a local stand-in for that import (it answers `ENOSYS`), not delivered. Reported to the compiler (`INSTALL_COMPILER_REQUESTS.md`, B1).
+
 ### SultanC 2026-11-30 (`SultanC3`)
 
 std now derives `Copy` and `Clone` where its types allow, W1 and W2 included (`صنف_خطأ_تومل` is `Copy`, `إصدار_دلالي` is `Clone`), so both workarounds are gone: `وصف_خطأ_تومل` and `تلميح_قيمة_بلا_تنصيص` take the kind by value again, and `src/registry/requirement.sn` copies versions with `استنسخ`. `sultanc fmt` also reformatted seven files whose enum variants the rename tool had separated with `,`; Arabic sources now use `،` there too. Older checkpoints lack those derives, so Supax now needs `SultanC3` or newer. `tests/run.sh` passes 218/218.

@@ -30,6 +30,7 @@ The full reference: every command and option, dependencies, programs, workspaces
 | `supax yank [<name>@]<version> [--undo] [--index <dir>]` | `supax اسحب` | Yank a version (or undo it) in a local clone of the index; without a name, the package in the current directory ([File formats](formats.md#yanking-a-version)) |
 | `supax migrate` | `supax رحّل` | Move `[imports-alias]` into `وحدة` lines in the root files (the compiler no longer reads it) |
 | `supax cache [info \| clean]` | `supax مخبأ` | Show the git cache (folder, repositories, checkouts, size), or delete it |
+| `supax self uninstall [-y]` | `supax ذاتي أزل` | Remove SultanC as the install script installed it: the install folder (`~/.sultanc`), the Supax home (`~/.supax`) and the `PATH` entry the script added. Asks first; `-y` does not. Like `rustup self uninstall` |
 
 | Option | What it does |
 |---|---|

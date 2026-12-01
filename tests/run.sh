@@ -933,6 +933,28 @@ expect_ok "uninstall removes the package's programs" bash -c "'$SX' uninstall gr
 [[ -e "$B/second" ]] && ok "uninstall leaves other packages' programs" || bad "uninstall others"
 expect_fail "uninstalling a package that is not installed is an error" 'is not installed' bash -c "SUPAX_LANG=en '$SX' uninstall greet"
 
+# --- self uninstall ------------------------------------------------------------------
+# The layout install.sh makes: <dir>/versions/<version>/bin/supax, current -> versions/<version>,
+# and a PATH line marked "# SultanC" in the shell's startup file.
+SH="$WORK/self-home"
+SD="$SH/.sultanc"
+mkdir -p "$SD/versions/9.9.9/bin" "$SH/.supax/git" "$SH/.config/fish/conf.d"
+cp "$SX" "$SD/versions/9.9.9/bin/supax"
+ln -s versions/9.9.9 "$SD/current"
+printf 'alias ll="ls -l"\n\nexport PATH="%s:$PATH"  # SultanC\nexport EDITOR=vim\n' "$SD/current/bin" > "$SH/.zshrc"
+printf 'export PATH="/elsewhere/bin:$PATH"  # SultanC\n' > "$SH/.profile"
+printf 'fish_add_path "%s"  # SultanC\n' "$SD/current/bin" > "$SH/.config/fish/conf.d/sultanc.fish"
+echo cached > "$SH/.supax/git/x"
+expect_fail "self uninstall refuses a supax the install script did not install" 'not installed by the install script' \
+    bash -c "HOME='$SH' SUPAX_LANG=en '$SX' self uninstall -y"
+out="$(echo n | HOME="$SH" SUPAX_HOME="$SH/.supax" SUPAX_LANG=en "$SD/current/bin/supax" self uninstall 2>&1)"
+[[ -x "$SD/versions/9.9.9/bin/supax" && "$out" == *"Nothing was removed"* ]] && ok "self uninstall asks first; no keeps everything" || bad "self uninstall no" "$out"
+out="$(HOME="$SH" SUPAX_HOME="$SH/.supax" SUPAX_LANG=en "$SD/current/bin/supax" self uninstall -y 2>&1)"; code=$?
+[[ $code == 0 && ! -e "$SD" && ! -e "$SH/.supax" ]] && ok "self uninstall -y removes the install and the Supax home" || bad "self uninstall -y ($code)" "$out"
+[[ "$(cat "$SH/.zshrc")" == $'alias ll="ls -l"\nexport EDITOR=vim' ]] && ok "self uninstall removes only its PATH line from the startup file" || bad "self uninstall .zshrc" "$(cat "$SH/.zshrc")"
+grep -q '/elsewhere/bin' "$SH/.profile" && ok "self uninstall keeps a marked line for another folder" || bad "self uninstall .profile"
+[[ ! -e "$SH/.config/fish/conf.d/sultanc.fish" ]] && ok "self uninstall deletes the fish file it wrote" || bad "self uninstall fish"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 rm -rf "$WORK"
 [[ "$fail" == 0 ]]
