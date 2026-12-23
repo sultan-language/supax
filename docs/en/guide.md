@@ -8,12 +8,12 @@ The full reference: every command and option, dependencies, programs, workspaces
 
 | Command | Arabic | What it does |
 |---|---|---|
-| `supax new <name> [--lib]` | `supax جديد` | Create a package in a new directory; with `--lib`, a library (below) |
+| `supax new <name> [--lib]` | `supax جديد` | Create a package in a new directory; with `--lib`, a library (below). Inside a workspace, the package is added to its `members` |
 | `supax init [name] [--lib]` | `supax هيئ` | Create a package in the current directory; `--lib` as with `new` |
 | `supax add <name>[@<version>]`, or `<name> --path <path>`, or `<name> --git <url> [--tag <tag>]`, each with `[--dev]` | `supax أضف` | Add a dependency to `Supax.toml` (`[dev-dependencies]` with `--dev`) and update `Supax.lock`; nothing changes if it fails. Without `@<version>`, the newest release in the index |
 | `supax remove <name> [--dev]` | `supax احذف` | Remove a dependency (from `[dev-dependencies]` with `--dev`) and update `Supax.lock` |
 | `supax fetch` | `supax جلب` | Resolve and fetch dependencies, write `Supax.lock` |
-| `supax update [name...]` | `supax حدث` | Re-resolve, ignoring pins (all, or the named ones) |
+| `supax update [name...]` | `supax حدث` | Re-resolve, ignoring pins (all, or the named ones). A name that is not a dependency is an error |
 | `supax tree` | `supax شجرة` | Show the dependency graph |
 | `supax metadata [--output=<file>] [--relative]` | `supax بيانات` | Write the package graph the compiler reads |
 | `supax verify` | `supax تحقق` | Check the cache against `Supax.lock`, offline |
@@ -31,6 +31,7 @@ The full reference: every command and option, dependencies, programs, workspaces
 | `supax migrate` | `supax رحّل` | Move `[imports-alias]` into `وحدة` lines in the root files (the compiler no longer reads it) |
 | `supax cache [info \| clean]` | `supax مخبأ` | Show the git cache (folder, repositories, checkouts, size), or delete it |
 | `supax self uninstall [-y]` | `supax ذاتي أزل` | Remove SultanC as the install script installed it: the install folder (`~/.sultanc`), the Supax home (`~/.supax`) and the `PATH` entry the script added. Asks first; `-y` does not. Like `rustup self uninstall` |
+| `supax help [<command>]`, or `supax <command> --help` | `supax مساعدة` | The list of commands, or the usage and every option of one command |
 
 | Option | What it does |
 |---|---|
@@ -39,6 +40,7 @@ The full reference: every command and option, dependencies, programs, workspaces
 | `--offline` | Never use the network; use only the cache |
 | `--frozen` | `--locked` and `--offline` together |
 | `--release` | Optimized build: the compiler gets `-O3`, as Cargo's release profile (`opt-level = 3`). Without it nothing is passed, which the compiler treats as `-O0`: fast to compile, every variable readable by a debugger |
+| `--ignore-sultanc-version` | Build even if a package asks for a newer compiler ([Compiler version](#compiler-version)) |
 | `--bin <name>` | Build or run only this program |
 | `--package <name>`, `-p` | One member of the workspace |
 | `--target <target>`, `-t` | Target platform (the list: `sultanc targets`); output in `build/bin/<target>/` |
@@ -47,7 +49,9 @@ The full reference: every command and option, dependencies, programs, workspaces
 | `--color=auto\|always\|never` | Color in the compiler's diagnostics |
 | `--lang=ar\|en` | Message language (default Arabic); also `SUPAX_LANG` |
 
-Supax reads these options anywhere before `--`; everything after `--` goes to the program (`run`) or to `sultanc test` (`test`) unchanged.
+Supax reads these options anywhere before `--`; everything after `--` goes to the program (`run`), to `sultanc test` (`test`) or to the compiler (`build`) unchanged.
+
+Each command takes only its own options and words. Anything else stops it before it does any work: an option of another command, an extra word, an option given twice, or a misspelling, for which Supax suggests the nearest name (`Did you mean "--release"?`).
 
 ## Dependencies
 
@@ -91,6 +95,25 @@ A project can hold more than one program:
 
 `supax build` builds all of them; `--bin <name>` builds one. `supax run` runs `src/main.sn`; if there is no `src/main.sn` and more than one program, pass `--bin`. On Windows the output ends in `.exe`, and for a WebAssembly target (`wasm32-wasi` and the others) in `.wasm`. With `--target`, `supax run` builds the program, but runs it only if this machine can; otherwise it says which target the file was built for.
 
+### Compiler version
+
+`sultanc-version` in `[package]` is the oldest SultanC the package builds with: a bare version of one to three numbers.
+
+```toml
+[package]
+name = "app"
+version = "0.1.0"
+sultanc-version = "0.3"      # 0.3.0 or newer
+```
+
+`build`, `check`, `run`, `test` and `install` compare it with the compiler before they run it, for the package and for all its dependencies, and name each package that asks for more. A development build of the compiler has no number and is always taken. `--ignore-sultanc-version` skips the check. The key only gives a clear message: it does not change which version of a dependency is chosen.
+
+### When nothing changed
+
+`build`, `check` and `run` do not run the compiler for a program whose inputs are the same as last time and whose output is still as it was written. They show the compiler's warnings again. The inputs are the content of every `.sn` file of the local packages, the checksums of the fetched ones, the package graph, the compiler, the standard library and the options. Supax always runs the compiler when it cannot know every input: a source that embeds a file or imports C, a folder that is a symbolic link, or arguments after `--`. `test` always builds its tests. The records are in `build/supax/built/`; `supax clean` removes them.
+
+Two Supax processes do not build in one `build/` at the same time: the second prints `Blocking` and waits. The lock is released before a program or a test runs.
+
 ### Libraries
 
 `supax new <name> --lib` creates a library instead of a program:
@@ -119,7 +142,7 @@ Another package imports it as `<name>.lib`.
 
 - A git or index package is fetched and checked like any dependency (the same cache and checksum), copied into a temporary folder, built there, and the folder is deleted. Unlike a dependency, it does not need `[lib]`. A `--path` package is built in place, in its own `build/`.
 - `~/.supax/installed.toml` records each installed program with its package, version and source. `supax install --list` prints it.
-- Installing a package again replaces its programs. Supax does not overwrite a file another package installed, or one it did not install, unless you pass `--force`. It never installs a program named `supax` or `sultanc`.
+- Installing a package again replaces its programs, and removes the ones it no longer has. Supax does not overwrite a file another package installed, or one it did not install, unless you pass `--force`. It never installs a program named `supax` or `sultanc`.
 - `supax uninstall <package>` deletes that package's programs; `--bin <name>` deletes one.
 - Programs are built for this machine; `--target` is refused.
 
@@ -141,7 +164,7 @@ exclude = ["libs/old"]         # optional
 | A root with `[package]` | The root package | The root package |
 | Anywhere, with `-p <name>` | That member | That member |
 
-`fetch`, `update`, `verify` and `tree` always cover the whole workspace. Path dependencies between members work as usual, and every member gets the same version of a shared dependency. A package inside the workspace folder that is not in `members` is an error unless it is in `exclude`. All members share one `build/` at the workspace root: programs go to `build/bin/`, and `supax clean` anywhere in the workspace removes it.
+`fetch`, `update`, `verify` and `tree` always cover the whole workspace. Path dependencies between members work as usual, and every member gets the same version of a shared dependency. A package inside the workspace folder that is not in `members` is an error unless it is in `exclude`, and so are two members with one package name. With several members, `--bin`, `--test` and `--lib` pick the members that have that target. All members share one `build/` at the workspace root: programs go to `build/bin/`, and `supax clean` anywhere in the workspace removes it.
 
 ## Tests
 
@@ -164,7 +187,7 @@ Fetched repositories live in `~/.supax/git` (or `$SUPAX_HOME/git`). Each reposit
 - Supax never runs anything that comes from a fetched package: no build scripts, git hooks, filters, fsmonitor or `ext::` transport.
 - Checkouts ignore system and user git configuration and never create symbolic links.
 - Every cached checkout is read-only and has a SHA-256 checksum. It is verified before every use and compared with the checksum recorded in `Supax.lock`.
-- A path dependency inside a git package cannot leave its repository.
+- A path dependency or a `[lib]` path inside a git package cannot leave its repository.
 - Names with hidden direction or zero-width characters are refused. So are names that become one name after identity folding (tatweel removed; آ أ إ folded to ا) while pointing to different packages.
 
 ## Source layout
@@ -179,8 +202,8 @@ Fetched repositories live in `~/.supax/git` (or `$SUPAX_HOME/git`). Each reposit
 | `src/registry/` | Version requirements and the package index |
 | `src/source/` | Git sources |
 | `src/cache/` | Cache and checksums |
-| `src/build/` | Running the compiler, the project's programs |
-| `src/support/` | Text, name and message helpers |
+| `src/build/` | Running the compiler, its version, the project's programs, skipping a build when nothing changed |
+| `src/support/` | Text, name, file and message helpers |
 | `tests/run.sh` | Tests |
 | `tests/unit/` | Unit tests: a package that depends on Supax itself |
 | `tools/` | Installers (`install.sh`, `install.ps1`) |

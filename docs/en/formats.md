@@ -48,6 +48,12 @@ The same rules as Cargo:
 
 A pre-release (`1.5.0-beta.1`) is picked only when the requirement itself names a pre-release with the same `major.minor.patch`. A yanked version is never picked for a new lock, but a lock that already has it keeps working.
 
+### How versions are chosen
+
+Supax takes the newest version that meets a requirement; a version already in `Supax.lock` comes first. When a later requirement does not fit a version already chosen, Supax goes back to the choice behind the conflict and tries its next version, until every requirement is met. An older release of a dependency can so be chosen because its own requirements fit, and `add` can move a pinned version. If no combination works, the error shows the first conflict.
+
+The index does not list the dependencies of a version, so Supax fetches each version it tries.
+
 ## Package index
 
 The index is a git repository with one file per package. The default is `https://github.com/sultan-language/index`; `SUPAX_INDEX` points Supax at another one (any git URL, including `file://`). The index does not host code: each version points to a git repository, a commit and a content checksum.

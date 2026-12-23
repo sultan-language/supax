@@ -11,6 +11,8 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/supax-tests.XXXXXX")"
 WORK="$(cd "$WORK" && pwd -P)"
 export SUPAX_HOME="$WORK/home"
 export SULTANC
+# The caller's own settings do not change what the tests expect.
+unset SUPAX_LANG SUPAX_INDEX SUPAX_COLOR SUPAX_MESSAGE_FORMAT
 # Status lines only where a test checks them.
 export SUPAX_QUIET=1
 SX="$ROOT/build/bin/supax"
@@ -933,6 +935,294 @@ expect_ok "uninstall removes the package's programs" bash -c "'$SX' uninstall gr
 [[ -e "$B/second" ]] && ok "uninstall leaves other packages' programs" || bad "uninstall others"
 expect_fail "uninstalling a package that is not installed is an error" 'is not installed' bash -c "SUPAX_LANG=en '$SX' uninstall greet"
 
+# --- edge cases: files as people and other tools leave them ---------------------------
+EDGE="$WORK/edge"; mkdir -p "$EDGE"
+(cd "$EDGE" && "$SX" new elib --lib >/dev/null 2>&1; "$SX" new eapp >/dev/null 2>&1)
+sed -i.bak 's/^\[dependencies\]/[ dependencies ]  # mine/' "$EDGE/eapp/Supax.toml"
+expect_ok "add and remove find [dependencies] with spaces and a comment" \
+    bash -c "cd '$EDGE/eapp' && '$SX' add elib --path ../elib && grep -A1 '^\[ dependencies \]  # mine' Supax.toml | grep -q '^elib = ' && '$SX' remove elib && ! grep -q '^elib' Supax.toml"
+(cd "$EDGE" && "$SX" new crlf >/dev/null 2>&1); awk '{ printf "%s\r\n", $0 }' "$EDGE/crlf/Supax.toml" > "$EDGE/t" && mv "$EDGE/t" "$EDGE/crlf/Supax.toml"
+expect_ok "add keeps CRLF line endings" \
+    bash -c "cd '$EDGE/crlf' && '$SX' add elib --path ../elib && grep -q '^elib = ' Supax.toml && [ \"\$(grep -c \$'\\r\$' Supax.toml)\" = \"\$(wc -l < Supax.toml | tr -d ' ')\" ]"
+(cd "$EDGE" && "$SX" new linked >/dev/null 2>&1); mv "$EDGE/linked/Supax.toml" "$EDGE/linked/real.toml"; ln -s real.toml "$EDGE/linked/Supax.toml"; chmod 600 "$EDGE/linked/real.toml"
+expect_ok "a Supax.toml that is a symbolic link is read, and add writes the file behind it" \
+    bash -c "cd '$EDGE/linked' && '$SX' add elib --path ../elib && [ -L Supax.toml ] && grep -q '^elib = ' real.toml"
+mkdir -p "$EDGE/disk"; printf 'x\n' > "$EDGE/disk/tool"; chmod 755 "$EDGE/disk/tool"; ln -s ../disk "$EDGE/linked/build"
+expect_ok "clean removes a build/ that is a symbolic link, and leaves what it points to" bash -c "cd '$EDGE/linked' && '$SX' clean && [ ! -L build ] && [ -x ../disk/tool ]"
+mkdir -p "$EDGE/home2/bin"; ln -s "$WORK/fakecc/sultanc" "$EDGE/home2/bin/sultanc"
+expect_ok "a compiler that is a symbolic link in the Supax home is found" env -u SULTANC PATH=/usr/bin:/bin SUPAX_HOME="$EDGE/home2" bash -c "cd '$EDGE/linked' && '$SX' check"
+[[ "$(mode "$EDGE/linked/real.toml")" == 600 ]] && ok "add keeps the permissions of Supax.toml" || bad "manifest mode" "$(mode "$EDGE/linked/real.toml")"
+mkdir -p "$EDGE/ignore"; printf 'mybuild/\n' > "$EDGE/ignore/.gitignore"
+expect_ok "init adds build/ to a .gitignore that only has a longer name" bash -c "cd '$EDGE/ignore' && '$SX' init && grep -qx 'build/' .gitignore"
+mkdir -p "$EDGE/eapp/src/bin/notes.sn"
+expect_ok "a directory named *.sn in src/bin is not a program" bash -c "cd '$EDGE/eapp' && '$SX' build"
+rmdir "$EDGE/eapp/src/bin/notes.sn"
+cp "$EDGE/eapp/Supax.toml" "$EDGE/toml.bak"; printf 'workspace = 3\n%s\n' "$(cat "$EDGE/toml.bak")" > "$EDGE/eapp/Supax.toml"
+expect_fail "a [workspace] that is not a table is refused" "[workspace] must be a table" bash -c "cd '$EDGE/eapp' && SUPAX_LANG=en '$SX' fetch"
+cp "$EDGE/toml.bak" "$EDGE/eapp/Supax.toml"
+cp -R "$WORK/spell" "$EDGE/mig"; rm -rf "$EDGE/mig/build"
+printf '[package]\nname = "spell"\n\n[lib]\npath = "src"\n\n[imports-alias]  # old\nhelpers = { ar = "مساعدات" }\n' > "$EDGE/mig/Supax.toml"
+mkdir -p "$EDGE/index/packages/ye/ar"; printf 'version = 1\n' > "$EDGE/index/config.toml"
+printf 'name = "year"\n\n[[versions]]  # first\nversion = "1.0.0"\n' > "$EDGE/index/packages/ye/ar/year.toml"
+expect_ok "yank finds a version entry with a comment on its header" bash -c "'$SX' yank year@1.0.0 --index '$EDGE/index' && grep -qx 'yanked = true' '$EDGE/index/packages/ye/ar/year.toml'"
+expect_ok "migrate removes [imports-alias] when a comment follows it" bash -c "cd '$EDGE/mig' && '$SX' migrate && ! grep -q imports-alias Supax.toml && ! grep -q '^helpers' Supax.toml"
+
+# --- pins, the lock file and the Supax home ---------------------------------------------
+repo pinned "[package]
+name = \"pinned\"
+version = \"0.1.0\"
+
+[lib]
+path = \"src\""
+(cd "$EDGE" && "$SX" new pinapp >/dev/null 2>&1; cd pinapp && "$SX" add pinned --git "$(url pinned)" >/dev/null 2>&1)
+cp "$EDGE/pinapp/Supax.lock" "$EDGE/lock.orig"
+(cd "$WORK/repos/pinned" && echo "// v2" >> src/lib.sn && git_q commit -qam two)
+(cd "$EDGE/pinapp" && "$SX" test pinned >/dev/null 2>&1)
+cmp -s "$EDGE/lock.orig" "$EDGE/pinapp/Supax.lock" && ok "test <text> does not update a dependency with that name" || bad "test filter pin" "$(diff "$EDGE/lock.orig" "$EDGE/pinapp/Supax.lock")"
+expect_fail "update refuses a name that is not a dependency" 'no dependency named "nope" to update. Dependencies: pinned' bash -c "cd '$EDGE/pinapp' && SUPAX_LANG=en '$SX' update nope"
+sed -i.bak '/^commit = /d' "$EDGE/pinapp/Supax.lock"
+expect_fail "a Supax.lock entry without a commit is reported" 'package "pinned" has no valid commit' bash -c "cd '$EDGE/pinapp' && SUPAX_LANG=en '$SX' fetch"
+cp "$EDGE/lock.orig" "$EDGE/pinapp/Supax.lock"
+expect_ok "a relative SUPAX_HOME works" bash -c "cd '$EDGE/pinapp' && SUPAX_HOME=rel-home '$SX' build && test -d rel-home/git/checkouts"
+chmod -R u+w "$EDGE/pinapp/rel-home"; rm -rf "$EDGE/pinapp/rel-home"
+(cd "$EDGE/pinapp" && SUPAX_HOME="$EDGE/home3" "$SX" fetch >/dev/null 2>&1)
+for d in "$EDGE"/home3/git/db/*/; do rm -rf "$d"; mkdir "$d"; done; rm -rf "$EDGE/home3/git/checkouts"
+expect_ok "an interrupted repository in the cache is made again" bash -c "cd '$EDGE/pinapp' && SUPAX_HOME='$EDGE/home3' '$SX' fetch"
+# A repository another process is fetching for the first time: a lock and a db folder, no checkout yet.
+mkdir -p "$EDGE/home/git/db/0123456789abcdef"
+if command -v flock >/dev/null 2>&1; then
+    flock "$EDGE/home/git/db/0123456789abcdef.lock" sleep 2 & holder=$!
+    sleep 0.3
+    expect_fail "cache clean refuses while a repository is fetched for the first time" "another Supax process" bash -c "SUPAX_HOME='$EDGE/home' SUPAX_LANG=en '$SX' cache clean"
+    [[ -d "$EDGE/home/git/db/0123456789abcdef" ]] && ok "a refused cache clean deletes nothing" || bad "cache clean deleted a repository in use"
+    wait "$holder"
+else
+    ok "cache clean during a first fetch (skipped: no flock command)"
+fi
+expect_ok "cache clean removes a repository without checkouts" bash -c "SUPAX_HOME='$EDGE/home' '$SX' cache clean && [ ! -e '$EDGE/home/git/db' ]"
+if [[ "$(id -u)" != 0 ]]; then
+    mkdir -p "$EDGE/eapp/build"; chmod 555 "$EDGE/eapp"
+    expect_fail "clean reports a build/ it cannot delete" "cannot delete" bash -c "cd '$EDGE/eapp' && SUPAX_LANG=en '$SX' clean"
+    chmod 755 "$EDGE/eapp"
+else
+    ok "clean reports a build/ it cannot delete (skipped: root can delete everything)"
+fi
+
+# --- packages that point outside their repository -----------------------------------------
+mkdir -p "$EDGE/outside"; printf 'عام عرف خارج(): عدد { أرجع 1; }\n' > "$EDGE/outside/lib.sn"
+up="$(printf '../%.0s' $(seq 30))"
+repo libescape "[package]
+name = \"libescape\"
+
+[lib]
+path = \"${up%/}$EDGE/outside\""
+(cd "$EDGE" && "$SX" new escapp >/dev/null 2>&1)
+expect_fail "a git package's [lib] path cannot leave its repository" "its [lib] path leaves the package repository" \
+    bash -c "cd '$EDGE/escapp' && SUPAX_LANG=en '$SX' add libescape --git '$(url libescape)'"
+mkdir -p "$EDGE/mono"; (cd "$EDGE/mono" && "$SX" new inner --lib >/dev/null 2>&1; git_q init -q && git_q add -A && git_q commit -qm init)
+expect_fail "package refuses a package that is not at the root of its repository" "the package is in the directory inner/ of its repository" \
+    bash -c "cd '$EDGE/mono/inner' && SUPAX_LANG=en '$SX' package --git 'file://$EDGE/mono'"
+
+# --- programs ended by a signal -------------------------------------------------------------
+cat > "$WORK/fakecc/killed" <<FAKE
+#!/usr/bin/env bash
+if [[ "\$1" == "--package-graph" || "\$2" == "--tests-in" ]]; then echo "error[SULTANC-CLI-MISSING-OPTION-VALUE]"; exit 2; fi
+kill -KILL \$\$
+FAKE
+cat > "$WORK/fakecc/makes-killed" <<FAKE
+#!/usr/bin/env bash
+if [[ "\$1" == "--package-graph" ]]; then echo "error[SULTANC-CLI-MISSING-OPTION-VALUE]"; exit 2; fi
+while [[ \$# -gt 0 ]]; do [[ "\$1" == "-o" ]] && { cp "$WORK/fakecc/killed" "\$2"; exit 0; }; shift; done
+FAKE
+chmod +x "$WORK/fakecc/killed" "$WORK/fakecc/makes-killed"
+expect_fail "a compiler ended by a signal is reported" "was terminated by signal 9" bash -c "cd '$EDGE/eapp' && SULTANC='$WORK/fakecc/killed' SUPAX_LANG=en '$SX' build"
+expect_fail "a program ended by a signal is reported" "build/bin/eapp was terminated by signal 9" bash -c "cd '$EDGE/eapp' && SULTANC='$WORK/fakecc/makes-killed' SUPAX_LANG=en '$SX' run"
+out="$(cd "$EDGE/eapp" && SULTANC="$WORK/fakecc/killed" SUPAX_LANG=en "$SX" test 2>&1)"
+[[ "$out" == *"was terminated by signal 9"* && "$out" != *"test failed"* ]] && ok "test does not call a killed compiler a failed test" || bad "test killed compiler" "$out"
+
+# --- commands on every member of a workspace -----------------------------------------------
+W="$EDGE/ws"; mkdir -p "$W"
+for m in one two three; do (cd "$W" && SUPAX_LANG=en "$SX" new $m >/dev/null 2>&1); done
+printf '[workspace]\nmembers = ["one", "two", "three"]\n' > "$W/Supax.toml"
+mkdir -p "$W/two/src/bin"; printf 'def main(): int {\n    return 9;\n}\n' > "$W/two/src/bin/tool.sn"
+expect_ok "build --bin at a virtual root builds the member that has the program" bash -c "cd '$W' && '$SX' build --bin tool && test -x build/bin/tool && ! test -e build/bin/one"
+expect_fail "build --bin at a virtual root reports a program no member has" "no workspace member has this target: --bin nope" bash -c "cd '$W' && SUPAX_LANG=en '$SX' build --bin nope"
+for m in one two three; do printf 'def main(): int {\nreturn 0;\n}\n' > "$W/$m/src/main.sn"; done
+out="$(cd "$W" && SUPAX_LANG=en "$SX" fmt --check 2>&1)"; code=$?
+[[ $code == 1 && "$out" == *"one/src/main.sn"* && "$out" == *"two/src/main.sn"* && "$out" == *"three/src/main.sn"* ]] \
+    && ok "fmt --check at a virtual root reports the files of every member" || bad "fmt --check workspace ($code)" "$out"
+if [[ $HAS_TEST == 1 ]]; then
+    for m in one two three; do
+        value=true; [[ $m == one ]] && value=false
+        printf 'import std.debug.assert;\n\ndef main(): int {\n    return 0;\n}\n\n@@test\ndef of_%s(): unit {\n    assert(%s);\n}\n' $m $value > "$W/$m/src/main.sn"
+    done
+    out="$(cd "$W" && SUPAX_LANG=en "$SX" test --no-fail-fast 2>&1)"; code=$?
+    [[ $code == 1 && "$out" == *"FAIL of_one"* && "$out" == *"PASS of_two"* && "$out" == *"PASS of_three"* ]] \
+        && ok "test --no-fail-fast at a virtual root runs every member" || bad "no-fail-fast workspace ($code)" "$out"
+    out="$(cd "$W" && SUPAX_LANG=en "$SX" test --bin two 2>&1)"; code=$?
+    [[ $code == 0 && "$out" == *"PASS of_two"* && "$out" != *"of_one"* ]] && ok "test --bin at a virtual root runs the member that has the program" || bad "test --bin workspace ($code)" "$out"
+else
+    for n in 1 2; do ok "tests at a virtual root (skipped: no sultanc test)"; done
+fi
+mkdir -p "$W/one/src/bin"; cp "$W/two/src/bin/tool.sn" "$W/one/src/bin/"
+out="$(cd "$W" && SUPAX_LANG=en "$SX" build 2>&1)"
+[[ "$out" == *'more than one member has a program named "tool"'* ]] && ok "two members with a program of one name give a warning" || bad "program name warning" "$out"
+sed -i.bak 's/name = "two"/name = "one"/' "$W/two/Supax.toml"
+expect_fail "two members with one package name are refused" 'two packages named "one" in this workspace' bash -c "cd '$W' && SUPAX_LANG=en '$SX' build"
+
+# --- reinstalling a package that dropped a program --------------------------------------------
+(cd "$EDGE" && SUPAX_LANG=en "$SX" new toolbox >/dev/null 2>&1); mkdir -p "$EDGE/toolbox/src/bin"; cp "$EDGE/toolbox/src/main.sn" "$EDGE/toolbox/src/bin/dropped.sn"
+"$SX" install --path "$EDGE/toolbox" >/dev/null 2>&1; [[ -x "$B/dropped" ]] || bad "install toolbox"
+rm "$EDGE/toolbox/src/bin/dropped.sn"
+ln -s /bin/sh "$B/linkapp"; (cd "$EDGE" && SUPAX_LANG=en "$SX" new linkapp >/dev/null 2>&1)
+expect_fail "a symbolic link Supax did not install is not replaced" "was not installed by Supax" bash -c "SUPAX_LANG=en '$SX' install --path '$EDGE/linkapp'"
+expect_ok "install removes a program the package no longer has" bash -c "'$SX' install --path '$EDGE/toolbox' && [ ! -e '$B/dropped' ] && ! grep -q dropped '$SUPAX_HOME/installed.toml' && [ -x '$B/toolbox' ]"
+
+# --- the command line: options and arguments per command, help ----------------------------
+C="$WORK/cmdline"; mkdir -p "$C"; (cd "$C" && SUPAX_LANG=en "$SX" new cl >/dev/null 2>&1)
+expect_fail "an option of another command is refused" 'the command "build" does not take the option "--check"' bash -c "cd '$C/cl' && SUPAX_LANG=en '$SX' build --check"
+expect_fail "a misspelled option gets a suggestion" 'unknown option "--realease". Did you mean "--release"?' bash -c "cd '$C/cl' && SUPAX_LANG=en '$SX' build --realease"
+expect_fail "a misspelled command gets a suggestion" 'unknown command "bulid". Did you mean "build"?' env SUPAX_LANG=en "$SX" bulid
+expect_fail "an Arabic misspelling gets an Arabic suggestion" 'هل تقصد "شجرة"؟' "$SX" شجره
+expect_fail "an extra word is refused" 'unexpected argument "app"' bash -c "cd '$C' && SUPAX_LANG=en '$SX' new my app"
+[[ ! -e "$C/my" ]] && ok "a refused new creates nothing" || bad "new with an extra word created a directory"
+mkdir -p "$C/cl/build"
+expect_fail "clean takes no words, and a refused clean deletes nothing" 'unexpected argument "junk"' bash -c "cd '$C/cl' && SUPAX_LANG=en '$SX' clean junk"
+[[ -d "$C/cl/build" ]] && ok "build/ is still there" || bad "refused clean deleted build/"
+expect_fail "run says where the program's arguments go" 'after "--" go the arguments for the program' bash -c "cd '$C/cl' && SUPAX_LANG=en '$SX' run src/main.sn one"
+expect_fail "an option given twice is refused" "given more than once: --bin" bash -c "cd '$C/cl' && SUPAX_LANG=en '$SX' build --bin a --bin b"
+expect_fail "an option without its value is refused" "needs a value: --bin" bash -c "cd '$C/cl' && SUPAX_LANG=en '$SX' build --bin="
+expect_fail "a flag with a value is refused" "takes no value: --release" bash -c "cd '$C/cl' && SUPAX_LANG=en '$SX' build --release=yes"
+expect_fail '"--" is refused where nothing can follow it' 'takes nothing after "--"' bash -c "cd '$C/cl' && SUPAX_LANG=en '$SX' fetch -- x"
+out="$(SUPAX_LANG=en "$SX" build --help 2>&1)"; code=$?
+[[ $code == 0 && "$out" == *"Usage: supax build"* && "$out" == *"--release"* && "$out" == *"-p, --package <name>"* && "$out" != *"--no-fail-fast"* ]] \
+    && ok "supax <command> --help shows that command's options" || bad "build --help ($code)" "$out"
+[[ "$(SUPAX_LANG=en "$SX" help build)" == "$out" ]] && ok "supax help <command> is the same help" || bad "help build"
+missing=""
+for c in $(SUPAX_LANG=en "$SX" help | sed -n '/^Commands:/,/^$/p' | awk '/\|/ { print $1, $3 }'); do
+    "$SX" "$c" --help >/dev/null 2>&1 || missing="$missing $c"
+done
+[[ -z "$missing" ]] && ok "every command in the list has its own help, by both names" || bad "commands without help" "$missing"
+
+# --- sultanc-version: the oldest compiler a package takes -------------------------------------
+V="$WORK/minver"; mkdir -p "$V"; (cd "$V" && SUPAX_LANG=en "$SX" new mv >/dev/null 2>&1; SUPAX_LANG=en "$SX" new mvlib --lib >/dev/null 2>&1)
+# A compiler that says it is 0.3.1 and otherwise is the real one.
+printf '#!/usr/bin/env bash\nif [[ "$*" == *"--version"* ]]; then echo "SultanC 0.3.1+0123456789ab"; exit 0; fi\nexec "%s" "$@"\n' "$(command -v "$SULTANC")" > "$V/cc"; chmod +x "$V/cc"
+needs() { sed -i.bak '/^sultanc-version/d' "$V/$1/Supax.toml"; sed -i.bak "s/^version = .*/&\nsultanc-version = \"$2\"/" "$V/$1/Supax.toml"; }
+needs mv 0.4
+expect_fail "a package that needs a newer compiler says so" "mv v0.1.0 needs SultanC 0.4" bash -c "cd '$V/mv' && SULTANC='$V/cc' SUPAX_LANG=en '$SX' build"
+for c in check run test "install --path ."; do
+    expect_fail "so does supax $c" "mv v0.1.0 needs SultanC 0.4" bash -c "cd '$V/mv' && SULTANC='$V/cc' SUPAX_LANG=en '$SX' $c"
+done
+expect_ok "--ignore-sultanc-version builds anyway" bash -c "cd '$V/mv' && SULTANC='$V/cc' '$SX' build --ignore-sultanc-version"
+needs mv 0.3; expect_ok "the same or an older version is enough" bash -c "cd '$V/mv' && SULTANC='$V/cc' '$SX' build"
+expect_ok "a development compiler, which has no number, is taken" bash -c "sed 's/0.3.1+0123456789ab/development/' '$V/cc' > '$V/devcc' && chmod +x '$V/devcc' && sed -i.bak 's/\"0.3\"/\"9\"/' '$V/mv/Supax.toml' && cd '$V/mv' && SULTANC='$V/devcc' '$SX' build"
+needs mv 0.1; (cd "$V/mv" && "$SX" add mvlib --path ../mvlib >/dev/null 2>&1); needs mvlib 1.0.2
+expect_fail "a dependency's sultanc-version counts too" "mvlib v0.1.0 needs SultanC 1.0.2" bash -c "cd '$V/mv' && SULTANC='$V/cc' SUPAX_LANG=en '$SX' build"
+needs mv '>=0.3'; expect_fail "sultanc-version is a bare version" "is a bare version such as" bash -c "cd '$V/mv' && SUPAX_LANG=en '$SX' fetch"
+
+# --- a build when nothing changed ---------------------------------------------------------------
+U="$WORK/fresh"; mkdir -p "$U"; (cd "$U" && SUPAX_LANG=en "$SX" new fr >/dev/null 2>&1; SUPAX_LANG=en "$SX" new frlib --lib >/dev/null 2>&1; cd fr && "$SX" add frlib --path ../frlib >/dev/null 2>&1)
+# The compiler, with a line in a file for each compilation.
+printf '#!/usr/bin/env bash\n[[ "$*" == *" -o "* || "$*" == *" check "* ]] && echo x >> "%s/count"\nexec "%s" "$@"\n' "$U" "$(command -v "$SULTANC")" > "$U/cc"; chmod +x "$U/cc"
+runs() { # COMMAND... -> how many compilations it made
+    : > "$U/count"; (cd "$U/fr" && SULTANC="$U/cc" SULTANC_STD="$STD" "$SX" "$@" >"$U/out" 2>&1); wc -l < "$U/count" | tr -d ' '
+}
+STD="${SULTANC_STD:-}"
+if [[ -z "$STD" ]]; then
+    for d in library ../library ../lib/sultanc/library; do
+        [[ -d "$(dirname "$(command -v "$SULTANC")")/$d" ]] && STD="$(cd "$(dirname "$(command -v "$SULTANC")")/$d" && pwd)" && break
+    done
+fi
+printf 'import frlib.lib;\n\ndef main(): int {\n    let unused: int = 1;\n    return add(1, 1);\n}\n' > "$U/fr/src/main.sn"
+[[ "$(runs build)" == 1 && "$(runs build)" == 0 ]] && ok "a second build with no change does not run the compiler" || bad "fresh build" "$(cat "$U/out")"
+grep -q 'SULTANC-UNUSED-VARIABLE' "$U/out" && ok "the skipped build shows the compiler's warnings again" || bad "fresh build warnings" "$(cat "$U/out")"
+touch "$U/fr/src/main.sn"; [[ "$(runs build)" == 0 ]] && ok "a file with a new time and the same content is no change" || bad "touch"
+printf '// more\n' >> "$U/fr/src/main.sn"; [[ "$(runs build)" == 1 ]] && ok "a changed source is compiled" || bad "changed source"
+printf '// more\n' >> "$U/frlib/src/lib.sn"; [[ "$(runs build)" == 1 ]] && ok "so is a change in a path dependency" || bad "changed dependency"
+printf 'def extra(): int {\n    return 1;\n}\n' > "$U/frlib/src/extra.sn"; [[ "$(runs build)" == 1 && "$(runs build)" == 0 ]] && ok "so is a new source file" || bad "new file"
+[[ "$(runs build --release)" == 1 && "$(runs build --release)" == 0 && "$(runs build)" == 1 ]] && ok "--release and back compile again, for they share the output" || bad "release fresh"
+rm "$U/fr/build/bin/fr"; [[ "$(runs build)" == 1 && -x "$U/fr/build/bin/fr" ]] && ok "a deleted program is built again" || bad "deleted output"
+printf 'x' > "$U/fr/build/bin/fr"; [[ "$(runs build)" == 1 ]] && (cd "$U/fr" && build/bin/fr); [[ $? == 2 ]] && ok "so is one that was overwritten" || bad "overwritten output"
+[[ "$(runs check)" == 1 && "$(runs check)" == 0 ]] && ok "check is skipped too" || bad "fresh check"
+[[ "$(runs build -- --no-cache)" == 1 && "$(runs build -- --no-cache)" == 1 ]] && ok "a build with compiler arguments always runs the compiler" || bad "build with arguments"
+mkdir -p "$U/fr/data"; printf 'abc' > "$U/fr/data/t.txt"
+printf 'def main(): int {\n    let s: string = include_text!("../data/t.txt");\n    return length(s) as int;\n}\n' > "$U/fr/src/main.sn"
+(cd "$U/fr" && "$SX" run >/dev/null 2>&1); a=$?; printf 'abcde' > "$U/fr/data/t.txt"; (cd "$U/fr" && "$SX" run >/dev/null 2>&1); b=$?
+[[ $a == 3 && $b == 5 ]] && ok "a program that embeds a file is compiled when only that file changes" || bad "embedded file ($a, $b)"
+
+# --- two processes in one project -----------------------------------------------------------------
+if command -v flock >/dev/null 2>&1; then
+    flock "$U/fr/build/supax/.lock" sleep 2 & holder=$!
+    sleep 0.3
+    start=$(date +%s); out="$(cd "$U/fr" && SUPAX_QUIET=0 SUPAX_LANG=en "$SX" build 2>&1)"; code=$?; took=$(( $(date +%s) - start ))
+    wait "$holder"
+    [[ $code == 0 && "$out" == *"Blocking"*"building this project"* && $took -ge 1 ]] && ok "a second build in one project waits for the first" || bad "build lock ($code, $took)" "$out"
+else
+    ok "a second build in one project waits (skipped: no flock command)"
+fi
+rm -rf "$U/fr/build"; pids=()
+for n in 1 2 3 4; do (cd "$U/fr" && "$SX" build >/dev/null 2>&1) & pids+=($!); done
+failed=0; for p in "${pids[@]}"; do wait "$p" || failed=1; done
+[[ $failed == 0 && -x "$U/fr/build/bin/fr" ]] && ok "four builds at once all succeed" || bad "four builds at once"
+[[ -z "$(find "$U/fr" -name '*tmp*')" ]] && ok "and leave no temporary files" || bad "leftover files" "$(find "$U/fr" -name '*tmp*')"
+printf 'import std.process.command;\nimport std.process.child;\n\ndef main(): int {\n    let program: string = "%s";\n    let c: mutable command = new_command(&program);\n    let a: string = "build";\n    command_arg(&mutable c, &a);\n    match command_status(&c) with\n    | result.ok(exit_status.exited(n)) -> { return n; }\n    | _ -> { return 9; };\n}\n' "$SX" > "$U/fr/src/main.sn"
+(cd "$U/fr" && timeout 60 "$SX" run >"$U/out" 2>&1); [[ $? == 0 ]] && ok "a program that supax run started can build the same project" || bad "nested build" "$(cat "$U/out")"
+
+# --- new inside a workspace -------------------------------------------------------------------------
+N="$WORK/wsnew"; mkdir -p "$N/libs"
+printf '[workspace]\nmembers = [\n    "app",  # first\n    "zoo",\n    "libs/*",\n]\nexclude = ["scratch"]\n' > "$N/Supax.toml"
+(cd "$N" && for p in app zoo mid; do SUPAX_LANG=en "$SX" new $p; done; cd libs && SUPAX_LANG=en "$SX" new inlib --lib) >/dev/null 2>&1
+[[ "$(cat "$N/Supax.toml")" == $'[workspace]\nmembers = [\n    "app",  # first\n    "zoo",\n    "libs/*",\n    "mid",\n]\nexclude = ["scratch"]' ]] \
+    && ok "new adds the package to members, and only when no entry covers it" || bad "new in a workspace" "$(cat "$N/Supax.toml")"
+expect_ok "the new member builds at once" bash -c "cd '$N/mid' && '$SX' build && test -x ../build/bin/mid"
+cp "$N/Supax.toml" "$WORK/members.before"; (cd "$N" && "$SX" new scratch >/dev/null 2>&1)
+cmp -s "$N/Supax.toml" "$WORK/members.before" && ok "new leaves an excluded package out" || bad "new excluded" "$(cat "$N/Supax.toml")"
+mkdir -p "$WORK/wsline/b2"; printf '[workspace]\nmembers = []\n' > "$WORK/wsline/Supax.toml"
+(cd "$WORK/wsline" && "$SX" new c1 && "$SX" new a1 && cd b2 && "$SX" init) >/dev/null 2>&1
+grep -qx 'members = \["a1", "b2", "c1"\]' "$WORK/wsline/Supax.toml" && ok "a sorted list on one line stays sorted; init adds its package too" || bad "members on one line" "$(cat "$WORK/wsline/Supax.toml")"
+
+# --- choosing versions when requirements meet -----------------------------------------------------
+K="$WORK/solve"; mkdir -p "$K/index/packages"; printf 'version = 1\n' > "$K/index/config.toml"
+# release NAME VERSION "dependency lines": a version of a package in the index at $K/index.
+release() {
+    local dir="$K/src/$1" file="$K/index/packages/${1:0:2}/${1:2:2}/$1.toml"
+    mkdir -p "$dir/src" "$(dirname "$file")"
+    printf '[package]\nname = "%s"\nversion = "%s"\n\n[lib]\npath = "src"\n\n[dependencies]\n%b' "$1" "$2" "$3" > "$dir/Supax.toml"
+    printf '// %s\npublic def v_%s(): int {\n    return 1;\n}\n' "$2" "$1" > "$dir/src/lib.sn"
+    (cd "$dir" && { [ -d .git ] || git_q init -q; } && git_q add -A && git_q commit -qm "$2")
+    [[ -e "$file" ]] || printf 'name = "%s"\n' "$1" > "$file"
+    printf '\n' >> "$file"; (cd "$dir" && "$SX" package --git "file://$dir" 2>/dev/null | sed 1d) >> "$file"
+}
+release core1 1.2.0 ''; release core1 1.4.0 ''; release core1 1.6.0 ''; release core1 2.0.0 ''
+release older 1.0.0 'core1 = ">=1, <1.5"\n'
+release inner 1.0.0 'core1 = "=1.2.0"\n'; release inner 1.1.0 'core1 = "=1.6.0"\n'
+release outer 1.0.0 'inner = "1"\n'
+release ghost 1.0.0 ''; release ghost 1.1.0 'nowhere = "1"\n'
+(cd "$K/index" && git_q init -q && git_q add -A && git_q commit -qm index)
+# solve "dependency lines" -> the locked versions, or the error
+solve() {
+    rm -rf "$K/app"; mkdir -p "$K/app/src"
+    printf '[package]\nname = "app"\n\n[dependencies]\n%b' "$1" > "$K/app/Supax.toml"
+    if out="$(cd "$K/app" && SUPAX_INDEX="file://$K/index" SUPAX_LANG=en "$SX" fetch 2>&1)"; then
+        awk -F'"' '/^name/ { n = $2 } /^version = "/ { printf "%s %s;", n, $2 }' "$K/app/Supax.lock"
+    else printf '%s' "$out"; fi
+}
+r="$(solve 'core1 = "1"\nolder = "1"\n')"; [[ "$r" == "core1 1.4.0;older 1.0.0;" ]] \
+    && ok "a later requirement moves a version already chosen" || bad "solve: later requirement" "$r"
+r="$(solve 'core1 = ">=1, <1.6"\nouter = "1"\n')"; [[ "$r" == "core1 1.2.0;inner 1.0.0;outer 1.0.0;" ]] \
+    && ok "an older release of a dependency's dependency is chosen when the newest cannot fit" || bad "solve: older release" "$r"
+r="$(solve 'ghost = "1"\n')"; [[ "$r" == "ghost 1.0.0;" ]] && ok "a release whose dependencies do not exist is passed over" || bad "solve: missing dependency" "$r"
+r="$(solve 'core1 = "2"\nolder = "1"\n')"; [[ "$r" == *"core1 1.4.0;"* && "$r" == *"core1 2.0.0;"* ]] && ok "1.x and 2.x are still chosen apart" || bad "solve: two ranges" "$r"
+r="$(solve 'core1 = "=1.6.0"\nolder = "1"\n')"; [[ "$r" == *'version conflict for package "core1"'*'chose version 1.6.0'*'requires ">=1, <1.5"'*"no version meets every requirement"* ]] \
+    && ok "with no solution, the error names both requirements" || bad "solve: no solution" "$r"
+solve 'core1 = "1"\n' >/dev/null
+out="$(cd "$K/app" && SUPAX_INDEX="file://$K/index" "$SX" add older 2>&1)"; code=$?
+[[ $code == 0 ]] && grep -q 'version = "1.4.0"' "$K/app/Supax.lock" && ok "add moves a pinned version that the new package cannot use" || bad "solve: pinned ($code)" "$out"
+mv "$K/index" "$K/index.away"
+expect_ok "and the new Supax.lock needs no index" bash -c "cd '$K/app' && SUPAX_INDEX='file://$K/index' '$SX' fetch --locked"
+mv "$K/index.away" "$K/index"
+
 # --- self uninstall ------------------------------------------------------------------
 # The layout install.sh makes: <dir>/versions/<version>/bin/supax, current -> versions/<version>,
 # and a PATH line marked "# SultanC" in the shell's startup file.
@@ -943,6 +1233,7 @@ cp "$SX" "$SD/versions/9.9.9/bin/supax"
 ln -s versions/9.9.9 "$SD/current"
 printf 'alias ll="ls -l"\n\nexport PATH="%s:$PATH"  # SultanC\nexport EDITOR=vim\n' "$SD/current/bin" > "$SH/.zshrc"
 printf 'export PATH="/elsewhere/bin:$PATH"  # SultanC\n' > "$SH/.profile"
+printf 'export PATH="%s-old/bin:$PATH"  # SultanC\n' "$SD" >> "$SH/.profile"
 printf 'fish_add_path "%s"  # SultanC\n' "$SD/current/bin" > "$SH/.config/fish/conf.d/sultanc.fish"
 echo cached > "$SH/.supax/git/x"
 expect_fail "self uninstall refuses a supax the install script did not install" 'not installed by the install script' \
@@ -953,6 +1244,7 @@ out="$(HOME="$SH" SUPAX_HOME="$SH/.supax" SUPAX_LANG=en "$SD/current/bin/supax" 
 [[ $code == 0 && ! -e "$SD" && ! -e "$SH/.supax" ]] && ok "self uninstall -y removes the install and the Supax home" || bad "self uninstall -y ($code)" "$out"
 [[ "$(cat "$SH/.zshrc")" == $'alias ll="ls -l"\nexport EDITOR=vim' ]] && ok "self uninstall removes only its PATH line from the startup file" || bad "self uninstall .zshrc" "$(cat "$SH/.zshrc")"
 grep -q '/elsewhere/bin' "$SH/.profile" && ok "self uninstall keeps a marked line for another folder" || bad "self uninstall .profile"
+grep -q -- '-old/bin' "$SH/.profile" && ok "self uninstall keeps a marked line for a folder with a longer name" || bad "self uninstall .profile, longer name"
 [[ ! -e "$SH/.config/fish/conf.d/sultanc.fish" ]] && ok "self uninstall deletes the fish file it wrote" || bad "self uninstall fish"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
