@@ -1,6 +1,6 @@
 // مواصفات سطر الأوامر: كل أمر بأسمائه واستخدامه ووصفه وخياراته، وكل خيار بقيمته
-// ووصفه. منها يرفض args.sn ما لا يقبله الأمر، ومنها تُكتب المساعدة (help.sn)،
-// فلا يُذكر خيار في مكان ويُنسى في آخر.
+// ووصفه. منها يرفض args.sn ما لا يقبله الأمر، ومنها تكتب المساعدة (help.sn)،
+// فلا يذكر خيار في مكان وينسى في آخر.
 استورد المكتبة.نصوص.من_بايتات;
 استورد المكتبة.نصوص.مقارنة;
 استورد سوباكس.support.messages;
@@ -12,6 +12,7 @@
     تحديث،
     شجرة،
     تحقق،
+    جمع،
     فحص،
     بناء،
     تشغيل،
@@ -25,18 +26,21 @@
     ترحيل،
     تحزيم،
     اختبار،
+    قياس،
     تنسيق،
     سحب_إصدار،
     نشر،
     تثبيت،
     إلغاء_تثبيت،
     ذاتي،
+    بحث،
+    معلومات،
     مساعدة،
     إصدار،
 }
 
 // الأسماء: الإنجليزي ثم العربي (وهما المعروضان) ثم مرادفاتهما. الاستخدام: ما بعد
-// اسم الأمر. الخيارات: أسماؤها بلا «--». ما_بعد_الفاصل: وصف ما يُمرَّر بعد «--»، أو
+// اسم الأمر. الخيارات: أسماؤها بلا «--». ما_بعد_الفاصل: وصف ما يمرر بعد «--»، أو
 // «» إن لم يقبل الأمر شيئا بعده.
 @@اشتق(استنساخ)
 عام بنية مواصفة_أمر {
@@ -83,53 +87,66 @@
         مواصفة(أمر_سوباكس.إضافة()، [«add»، «أضف»]،
             رسالة(«<الاسم>[@<إصدار>] | <الاسم> --path <مسار> | <الاسم> --git <رابط> [--tag <وسم>]»، «<name>[@<version>] | <name> --path <path> | <name> --git <url> [--tag <tag>]»)،
             رسالة(«يضيف اعتمادية إلى Supax.toml ويحدّث Supax.lock»، «add a dependency to Supax.toml and update Supax.lock»)،
-            [«path»، «git»، «tag»، «branch»، «rev»، «dev»، «package»، «locked»، «offline»، «frozen»]، 1)،
+            [«path»، «git»، «tag»، «branch»، «rev»، «registry»، «rename»، «features»، «no-default-features»، «optional»، «dev»، «target»، «dry-run»، «package»، «manifest-path»، «locked»، «offline»، «frozen»]، 1)،
         مواصفة(أمر_سوباكس.إزالة()، [«remove»، «احذف»]، رسالة(«<الاسم> [--dev]»، «<name> [--dev]»)،
             رسالة(«يحذف اعتمادية من Supax.toml ويحدّث Supax.lock»، «remove a dependency from Supax.toml and update Supax.lock»)،
-            [«dev»، «package»، «locked»، «offline»، «frozen»]، 1)،
+            [«dev»، «target»، «dry-run»، «package»، «manifest-path»، «locked»، «offline»، «frozen»]، 1)،
         مواصفة(أمر_سوباكس.جلب()، [«fetch»، «جلب»]، «»،
-            رسالة(«يحل الاعتماديات ويجلبها ويكتب Supax.lock»، «resolve and fetch dependencies, write Supax.lock»)، [«locked»، «offline»، «frozen»]، 0)،
+            رسالة(«يحل الاعتماديات ويجلبها ويكتب Supax.lock»، «resolve and fetch dependencies, write Supax.lock»)، [«manifest-path»، «locked»، «offline»، «frozen»]، 0)،
         مواصفة(أمر_سوباكس.تحديث()، [«update»، «حدث»]، رسالة(«[<الاسم>...]»، «[<name>...]»)،
             رسالة(«يعيد حل الاعتماديات متجاهلا التثبيتات (كلها أو المسماة)»، «re-resolve, ignoring pins (all, or the named ones)»)،
-            [«locked»، «offline»، «frozen»]، كثيرة())،
-        مواصفة(أمر_سوباكس.شجرة()، [«tree»، «شجرة»]، «»، رسالة(«يعرض مخطط الاعتماديات»، «show the dependency graph»)، [«locked»، «offline»، «frozen»]، 0)،
+            [«precise»، «dry-run»، «manifest-path»، «locked»، «offline»، «frozen»]، كثيرة())،
+        مواصفة(أمر_سوباكس.شجرة()، [«tree»، «شجرة»]، رسالة(«[--invert <الاسم>] [--depth <عدد>] [--duplicates]»، «[--invert <name>] [--depth <number>] [--duplicates]»)،
+            رسالة(«يعرض مخطط الاعتماديات»، «show the dependency graph»)، [«invert»، «depth»، «duplicates»، «target»، «all-features»، «no-default-features»، «manifest-path»، «locked»، «offline»، «frozen»]، 0)،
         مواصفة(أمر_سوباكس.بيانات()، [«metadata»، «بيانات»]، رسالة(«[--output=<ملف>] [--relative]»، «[--output=<file>] [--relative]»)،
             رسالة(«يكتب مخطط الحزم الذي يقرؤه المترجم»، «write the package graph the compiler reads»)،
-            [«output»، «relative»، «package»، «locked»، «offline»، «frozen»]، 0)،
+            [«output»، «relative»، «package»، «manifest-path»، «target»، «features»، «all-features»، «no-default-features»، «locked»، «offline»، «frozen»]، 0)،
         مواصفة(أمر_سوباكس.تحقق()، [«verify»، «تحقق»]، «»،
-            رسالة(«يتحقق من المخبأ مقابل Supax.lock دون شبكة»، «check the cache against Supax.lock, offline»)، []، 0)،
+            رسالة(«يتحقق من المخبأ مقابل Supax.lock دون شبكة»، «check the cache against Supax.lock, offline»)، [«manifest-path»]، 0)،
+        مواصفة(أمر_سوباكس.جمع()، [«vendor»، «اجمع»]، رسالة(«[<دليل>]»، «[<dir>]»)،
+            رسالة(«ينسخ الحزم الخارجية إلى دليل من المشروع (vendor)، ويطبع الإعدادات التي تبني منه بلا شبكة»، «copy the remote packages into a directory of the project (vendor), and print the settings that build from it without a network»)،
+            [«no-delete»، «respect-source-config»، «manifest-path»، «locked»، «offline»، «frozen»]، 1)،
         مواصفة(أمر_سوباكس.فحص()، [«check»، «افحص»]، انسخ_نص(&الملف)، رسالة(«يفحص المشروع بالمترجم»، «check the project with the compiler»)،
-            [«bin»، «package»، «release»، «target»، «locked»، «offline»، «frozen»، «ignore-sultanc-version»]، 1)،
+            [«bin»، «example»، «examples»، «package»، «workspace»، «manifest-path»، «release»، «profile»، «target»، «features»، «all-features»، «no-default-features»، «jobs»، «timings»، «locked»، «offline»، «frozen»، «ignore-sultanc-version»]، 1)،
         مع_فاصل(مواصفة(أمر_سوباكس.بناء()، [«build»، «ابن»]، انسخ_نص(&الملف)، رسالة(«يبني المشروع في build/bin/»، «build the project into build/bin/»)،
-            [«bin»، «package»، «release»، «target»، «locked»، «offline»، «frozen»، «ignore-sultanc-version»]، 1)،
+            [«bin»، «example»، «examples»، «package»، «workspace»، «manifest-path»، «release»، «profile»، «target»، «features»، «all-features»، «no-default-features»، «jobs»، «timings»، «locked»، «offline»، «frozen»، «ignore-sultanc-version»]، 1)،
             رسالة(«وسائط للمترجم»، «arguments for the compiler»))،
         مع_فاصل(مواصفة(أمر_سوباكس.تشغيل()، [«run»، «شغل»]، الملف، رسالة(«يبني المشروع ثم يشغّل برنامجا منه»، «build the project, then run one program»)،
-            [«bin»، «package»، «release»، «target»، «locked»، «offline»، «frozen»، «ignore-sultanc-version»]، 1)،
+            [«bin»، «example»، «package»، «manifest-path»، «release»، «profile»، «target»، «features»، «all-features»، «no-default-features»، «locked»، «offline»، «frozen»، «ignore-sultanc-version»]، 1)،
             رسالة(«وسائط للبرنامج»، «arguments for the program»))،
         مع_فاصل(مواصفة(أمر_سوباكس.اختبار()، [«test»، «اختبر»]، رسالة(«[<نص>]»، «[<text>]»)،
             رسالة(«يشغّل الاختبارات (@@اختبار)؛ مع <نص> ما يحوي اسمه النص وحده»، «run the tests (@@test); with <text>, only those whose name contains it»)،
-            [«lib»، «bin»، «test»، «list»، «no-fail-fast»، «package»، «release»، «target»، «locked»، «offline»، «frozen»، «ignore-sultanc-version»]، 1)،
+            [«lib»، «bin»، «test»، «example»، «list»، «no-fail-fast»، «package»، «workspace»، «manifest-path»، «release»، «profile»، «target»، «features»، «all-features»، «no-default-features»، «jobs»، «locked»، «offline»، «frozen»، «ignore-sultanc-version»]، 1)،
             رسالة(«وسائط لـ sultanc test»، «arguments for sultanc test»))،
+        مع_فاصل(مواصفة(أمر_سوباكس.قياس()، [«bench»، «قس»]، «»،
+            رسالة(«يبني ملفات benches/ محسّنة ويشغّلها»، «build the files in benches/ optimized, and run them»)،
+            [«bench»، «no-run»، «package»، «workspace»، «manifest-path»، «profile»، «target»، «features»، «all-features»، «no-default-features»، «jobs»، «timings»، «locked»، «offline»، «frozen»، «ignore-sultanc-version»]، 0)،
+            رسالة(«وسائط لكل برنامج»، «arguments for each program»))،
         مواصفة(أمر_سوباكس.تنسيق()، [«fmt»، «نسق»، «نسّق»]، «[--check]»،
-            رسالة(«ينسّق مصادر الحزمة بـ sultanc fmt (src/ و tests/)»، «format the package's sources with sultanc fmt (src/ and tests/)»)، [«check»، «package»]، 0)،
+            رسالة(«ينسّق مصادر الحزمة بـ sultanc fmt (src/ و tests/ و examples/)»، «format the package's sources with sultanc fmt (src/, tests/ and examples/)»)، [«check»، «package»، «workspace»، «manifest-path»]، 0)،
         مواصفة(أمر_سوباكس.تثبيت()، [«install»، «ثبت»، «ثبّت»]،
             رسالة(«<الاسم>[@<متطلب>] | --path <دليل> | --git <رابط> [<الاسم>] | --list»، «<name>[@<requirement>] | --path <dir> | --git <url> [<name>] | --list»)،
             رسالة(«يبني برامج حزمة بناء نهائيا ويثبتها في ~/.supax/bin»، «build a package's programs for release into ~/.supax/bin»)،
-            [«path»، «git»، «tag»، «branch»، «rev»، «bin»، «force»، «list»، «target»، «locked»، «offline»، «frozen»، «ignore-sultanc-version»]، 1)،
+            [«path»، «git»، «tag»، «branch»، «rev»، «registry»، «bin»، «force»، «list»، «profile»، «features»، «all-features»، «no-default-features»، «jobs»، «target»، «locked»، «offline»، «frozen»، «ignore-sultanc-version»]، 1)،
         مواصفة(أمر_سوباكس.إلغاء_تثبيت()، [«uninstall»، «أزل»]، رسالة(«<الحزمة> [--bin <الاسم>]»، «<package> [--bin <name>]»)،
             رسالة(«يحذف برامج حزمة مثبتة»، «remove an installed package's programs»)، [«bin»]، 1)،
-        مواصفة(أمر_سوباكس.تنظيف()، [«clean»، «نظف»]، «»، رسالة(«يحذف الدليل build/»، «remove the build/ directory»)، []، 0)،
+        مواصفة(أمر_سوباكس.تنظيف()، [«clean»، «نظف»]، «»، رسالة(«يحذف الدليل build/»، «remove the build/ directory»)، [«manifest-path»]، 0)،
         مواصفة(أمر_سوباكس.تحزيم()، [«package»، «حزّم»، «حزم»]، رسالة(«[--git <رابط>]»، «[--git <url>]»)،
-            رسالة(«يجهز إصدار الحزمة (HEAD) ويطبع مدخله لفهرس الحزم»، «check this release (HEAD) and print its entry for the package index»)، [«git»، «package»]، 0)،
-        مواصفة(أمر_سوباكس.نشر()، [«publish»، «انشر»]، رسالة(«[--git <رابط>]»، «[--git <url>]»)،
-            رسالة(«يفحص الإصدار ويشرح نشره يدويا في الفهرس (حتى يتوفر موقع السجل)»،
-                «check this release and explain how to publish it to the index by hand (until the registry website is ready)»)، [«git»، «package»]، 0)،
+            رسالة(«يجهز إصدار الحزمة (HEAD) ويطبع مدخله لفهرس الحزم»، «check this release (HEAD) and print its entry for the package index»)، [«git»، «allow-dirty»، «package»، «manifest-path»]، 0)،
+        مواصفة(أمر_سوباكس.نشر()، [«publish»، «انشر»]، رسالة(«[--index <دليل>] [--git <رابط>]»، «[--index <dir>] [--git <url>]»)،
+            رسالة(«يفحص الإصدار ويكتب مدخله في نسخة محلية من الفهرس؛ وبلا --index يشرح الخطوات (حتى يتوفر موقع السجل)»،
+                «check this release and write its entry into a local clone of the index; without --index, explain the steps (until the registry website is ready)»)،
+            [«index»، «git»، «dry-run»، «no-verify»، «allow-dirty»، «package»، «manifest-path»]، 0)،
         مواصفة(أمر_سوباكس.سحب_إصدار()، [«yank»، «اسحب»]، رسالة(«[<الاسم>@]<الإصدار> [--undo] [--index <دليل>]»، «[<name>@]<version> [--undo] [--index <dir>]»)،
             رسالة(«يسحب إصدارا في نسخة محلية من الفهرس»، «yank a version in a local clone of the index»)، [«version»، «undo»، «index»]، 1)،
         مواصفة(أمر_سوباكس.ترحيل()، [«migrate»، «رحّل»، «رحل»]، «»،
-            رسالة(«ينقل [imports-alias] إلى أسطر «وحدة_نمطية» في ملفات الجذر»، «move [imports-alias] into module lines in the root files»)، [«package»]، 0)،
+            رسالة(«ينقل [imports-alias] إلى أسطر «وحدة_نمطية» في ملفات الجذر»، «move [imports-alias] into module lines in the root files»)، [«package»، «manifest-path»]، 0)،
+        مواصفة(أمر_سوباكس.بحث()، [«search»، «ابحث»]، رسالة(«[<كلمة>...] [--limit <عدد>]»، «[<word>...] [--limit <number>]»)،
+            رسالة(«يبحث في أسماء حزم الفهرس؛ بلا كلمة يعرضها كلها»، «search the names of the index's packages; without a word, list them all»)، [«limit»، «registry»، «offline»]، كثيرة())،
+        مواصفة(أمر_سوباكس.معلومات()، [«info»، «معلومات»]، رسالة(«<الاسم>[@<إصدار>]»، «<name>[@<version>]»)،
+            رسالة(«يعرض بيانات حزمة: من المشروع إن كانت فيه، وإلا من الفهرس»، «show a package: the project's if it is there, else from the index»)، [«registry»، «manifest-path»، «locked»، «offline»، «frozen»]، 1)،
         مواصفة(أمر_سوباكس.مخبأ()، [«cache»، «مخبأ»]، «[info | clean]»،
-            رسالة(«مكان مخبأ git وحجمه، أو حذفه (يُجلب من جديد عند الحاجة)»، «where the git cache is and its size, or remove it (refetched when needed)»)، []، 1)،
+            رسالة(«مكان مخبأ git وحجمه، أو حذفه (يُجلب من جديد عند الحاجة)»، «where the git cache is and its size, or remove it (refetched when needed)»)، [«max-download-age»، «dry-run»]، 1)،
         مواصفة(أمر_سوباكس.ذاتي()، [«self»، «ذاتي»]، «uninstall [-y]»،
             رسالة(«يزيل السلطان كما ثبّته سكربت التثبيت»، «remove SultanC as the install script installed it»)، [«yes»]، 1)،
         مواصفة(أمر_سوباكس.مساعدة()، [«help»، «مساعدة»، «--help»، «-h»]، رسالة(«[<الأمر>]»، «[<command>]»)،
@@ -150,12 +167,38 @@
         خيار(«dev»، «»، «»، رسالة(«الجدول [dev-dependencies] (للاختبارات وحدها)»، «the [dev-dependencies] table (for tests only)»))،
         خيار(«lib»، «»، «»، رسالة(«المكتبة: مع new و init حزمة مكتبة، ومع test اختبارات المكتبة وحدها»، «the library: with new and init, a library package; with test, only the library's tests»))،
         خيار(«bin»، «»، انسخ_نص(&الاسم)، رسالة(«هذا البرنامج وحده»، «only this program»))،
+        خيار(«example»، «»، انسخ_نص(&الاسم)، رسالة(«المثال examples/<الاسم>.sn وحده»، «only the example examples/<name>.sn»))،
+        خيار(«examples»، «»، «»، رسالة(«كل الأمثلة في examples/»، «every example in examples/»))،
         خيار(«test»، «»، انسخ_نص(&الاسم)، رسالة(«الملف tests/<الاسم>.sn وحده»، «only the file tests/<name>.sn»))،
         خيار(«list»، «»، «»، رسالة(«مع test يسرد الاختبارات دون تشغيلها، ومع install يعرض المثبت»، «with test, list the tests without running them; with install, show what is installed»))،
         خيار(«no-fail-fast»، «»، «»، رسالة(«يشغّل كل الأهداف ولو فشل أحدها»، «run every target even if one fails»))،
-        خيار(«package»، «p»، الاسم، رسالة(«عضو واحد من مساحة العمل»، «one member of the workspace»))،
+        خيار(«package»، «p»، انسخ_نص(&الاسم)، رسالة(«عضو واحد من مساحة العمل»، «one member of the workspace»))،
+        خيار(«workspace»، «»، «»، رسالة(«كل أعضاء مساحة العمل»، «every member of the workspace»))،
+        خيار(«manifest-path»، «»، رسالة(«<ملف>»، «<file>»)، رسالة(«Supax.toml للمشروع، بدل البحث من الدليل الحالي»، «the project's Supax.toml, instead of searching from the current directory»))،
+        خيار(«dry-run»، «»، «»، رسالة(«يعرض ما سيتغير ولا يكتب ملفا»، «show what would change, write no file»))،
+        خيار(«precise»، «»، رسالة(«<إصدار>»، «<version>»)، رسالة(«مع اسم واحد: هذا الإصدار، أو التزام git هذا»، «with one name: this version, or this git commit»))،
+        خيار(«invert»، «i»، انسخ_نص(&الاسم)، رسالة(«من يعتمد على هذه الحزمة (<الاسم> أو <الاسم>@<الإصدار>)»، «what depends on this package (<name> or <name>@<version>)»))،
+        خيار(«depth»، «»، رسالة(«<عدد>»، «<number>»)، رسالة(«يعرض هذا العدد من المستويات»، «show this many levels»))،
+        خيار(«duplicates»، «d»، «»، رسالة(«الحزم التي في المخطط بأكثر من إصدار، ومن يعتمد عليها»، «packages in the graph in more than one version, and what depends on them»))،
+        خيار(«limit»، «»، رسالة(«<عدد>»، «<number>»)، رسالة(«أقصى عدد للنتائج (الافتراضي 10، والأقصى 100؛ وبلا كلمة لا حد)»، «the most results to show (default 10, at most 100; without a word, no limit)»))،
         خيار(«release»، «»، «»، رسالة(«بناء محسّن (يمرر -O3 إلى المترجم)»، «optimized build (passes -O3 to the compiler)»))،
         خيار(«target»، «t»، رسالة(«<هدف>»، «<target>»)، رسالة(«منصة الهدف؛ المخرج في build/bin/<هدف>/ (القائمة: sultanc targets)»، «target platform; output in build/bin/<target>/ (list: sultanc targets)»))،
+        خيار(«profile»، «»، انسخ_نص(&الاسم)، رسالة(«ملف بناء من [profile.<الاسم>]، أو dev أو release»، «a profile from [profile.<name>], or dev or release»))،
+        خيار(«features»، «F»، رسالة(«<ميزات>»، «<features>»)، رسالة(«ميزات من [features]، بينها فواصل»، «features from [features], separated by commas»))،
+        خيار(«all-features»، «»، «»، رسالة(«كل ميزات الحزمة»، «every feature of the package»))،
+        خيار(«no-default-features»، «»، «»، رسالة(«بلا الميزة default»، «without the default feature»))،
+        خيار(«jobs»، «j»، رسالة(«<عدد>»، «<number>»)، رسالة(«أقصى عدد لعمليات المترجم معا (الافتراضي عدد المعالجات)»، «the most compiler processes at once (default: the number of processors)»))،
+        خيار(«timings»، «»، «»، رسالة(«يكتب مدة كل ترجمة في build/timings/timing.html»، «write how long each compilation took to build/timings/timing.html»))،
+        خيار(«bench»، «»، انسخ_نص(&الاسم)، رسالة(«الملف benches/<الاسم>.sn وحده»، «only the file benches/<name>.sn»))،
+        خيار(«no-run»، «»، «»، رسالة(«يبني ولا يشغّل»، «build, do not run»))،
+        خيار(«no-delete»، «»، «»، رسالة(«يُبقي ما كتبه جمع سابق ولم يعد لازما»، «keep what an earlier run wrote and is no longer needed»))،
+        خيار(«respect-source-config»، «»، «»، رسالة(«يجلب من بدائل [source] في الإعدادات، لا من المصادر الأصلية»، «fetch from the [source] replacements in the configuration, not from the original sources»))،
+        خيار(«no-verify»، «»، «»، رسالة(«لا يجرّب الحزمة كما تصل إلى من يجلبها»، «do not try the package as people who fetch it get it»))،
+        خيار(«allow-dirty»، «»، «»، رسالة(«ينشر HEAD ولو كانت في الدليل تغييرات غير ملتزمة»، «publish HEAD even if the directory has uncommitted changes»))،
+        خيار(«max-download-age»، «»، رسالة(«<مدة>»، «<time>»)، رسالة(«مع clean: يحذف ما لم يُستعمل منذ هذه المدة وحده، مثل "3 weeks"»، «with clean: remove only what has not been used for this long, such as "3 weeks"»))،
+        خيار(«registry»، «»، انسخ_نص(&الاسم)، رسالة(«سجل من [registries.<الاسم>] في الإعدادات، بدل الفهرس المعتاد»، «a registry from [registries.<name>] in the configuration, instead of the usual index»))،
+        خيار(«rename»، «»، انسخ_نص(&الاسم)، رسالة(«الاسم الذي تُستورد به الحزمة هنا»، «the name the package is imported by here»))،
+        خيار(«optional»، «»، «»، رسالة(«لا تدخل إلا بميزة»، «used only when a feature enables it»))،
         خيار(«locked»، «»، «»، رسالة(«يفشل إن احتاج Supax.lock إلى تغيير»، «fail if Supax.lock would change»))،
         خيار(«offline»، «»، «»، رسالة(«لا يستخدم الشبكة؛ يكفي ما في المخبأ»، «never use the network; use only the cache»))،
         خيار(«frozen»، «»، «»، رسالة(«--locked و --offline معا»، «--locked and --offline together»))،
@@ -175,14 +218,16 @@
 عام عرف خيارات_عامة(): متجه مواصفة_خيار {
     أرجع [
         خيار(«quiet»، «q»، «»، رسالة(«بلا أسطر حالة»، «no status lines»))،
+        خيار(«verbose»، «v»، «»، رسالة(«يطبع أوامر المترجم وما لم يحتج ترجمة»، «print the compiler commands, and what needed no compiling»))،
         خيار(«message-format»، «»، «human|short|json»، رسالة(«صيغة تشخيصات المترجم؛ json يكتم أسطر الحالة»، «compiler diagnostic format; json turns off status lines»))،
         خيار(«color»، «»، «auto|always|never»، رسالة(«تلوين تشخيصات المترجم»، «color in compiler diagnostics»))،
         خيار(«lang»، «»، «ar|en»، رسالة(«لغة الرسائل (الافتراضية العربية)»، «message language (default Arabic)»))،
+        خيار(«config»، «»، رسالة(«<مفتاح = قيمة>»، «<key = value>»)، رسالة(«إعداد لهذه المرة، أو مسار ملف إعدادات»، «a setting for this run, or the path of a configuration file»))،
         خيار(«help»، «h»، «»، رسالة(«مساعدة الأمر»، «the help of the command»))
     ];
 }
 
-// مواصفة الأمر الذي يحمل هذا الاسم، إن وُجد.
+// مواصفة الأمر الذي يحمل هذا الاسم، إن وجد.
 عام عرف مواصفة_باسم(الاسم: &نص): اختياري مواصفة_أمر {
     ليكن الكل: متجه مواصفة_أمر = مواصفات_الأوامر();
     ليكن ف: متغير طبيعي = 0;

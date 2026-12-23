@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# اختبارات سوباكس. تحتاج git ومترجم السلطان.
-#   SULTANC=/path/to/sultanc bash tests/run.sh
+# اختبارات سوباكس. تحتاج git ومترجم السلطان وسوباكس سابقا يبني هذا.
+# Supax's tests: they need git, sultanc and an earlier Supax to build this one.
+#   SULTANC=/path/to/sultanc SUPAX=/path/to/supax bash tests/run.sh
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SULTANC="${SULTANC:-sultanc}"
+EARLIER="${SUPAX:-supax}"
+unset SUPAX
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/supax-tests.XXXXXX")"
 # The real path: on macOS $TMPDIR is under /var, a symlink to /private/var, and
 # Supax writes canonical paths.
@@ -12,7 +15,7 @@ WORK="$(cd "$WORK" && pwd -P)"
 export SUPAX_HOME="$WORK/home"
 export SULTANC
 # The caller's own settings do not change what the tests expect.
-unset SUPAX_LANG SUPAX_INDEX SUPAX_COLOR SUPAX_MESSAGE_FORMAT
+unset SUPAX_LANG SUPAX_INDEX SUPAX_COLOR SUPAX_MESSAGE_FORMAT SUPAX_VERBOSE
 # Status lines only where a test checks them.
 export SUPAX_QUIET=1
 SX="$ROOT/build/bin/supax"
@@ -50,16 +53,14 @@ project() { # DIR "MANIFEST"
 }
 
 # --- build supax -----------------------------------------------------------
-mkdir -p "$ROOT/build/bin"
-graph_args=()
-probe="$("$SULTANC" --package-graph 2>&1 || true)"
-if [[ "$probe" != *SULTANC-CLI-UNKNOWN-OPTION* ]]; then
-    graph_args=("--package-graph=$ROOT/bootstrap/package-graph.toml")
-fi
-if ! "$SULTANC" ${graph_args[@]+"${graph_args[@]}"} "$ROOT/src/main.sn" -o "$SX" >"$WORK/build.log" 2>&1; then
+# Supax's own packages are fetched into a home of their own, which no other test
+# uses.
+if ! (cd "$ROOT" && SUPAX_HOME="$WORK/own-home" "$EARLIER" build --locked) >"$WORK/build.log" 2>&1; then
     cat "$WORK/build.log" >&2; echo "cannot build supax" >&2; exit 1
 fi
-ok "build supax with sultanc"
+ok "an earlier supax builds this one"
+# What the compiler says of a --package-graph with no value: an old one has none.
+graph_probe="$("$SULTANC" --package-graph 2>&1 || true)"
 
 # --- fixtures ----------------------------------------------------------------
 repo base "[package]
@@ -157,7 +158,8 @@ name = \"conflict\"
 [dependencies]
 json = { git = \"$(url json)\", tag = \"v1\" }
 base = { git = \"$(url base)\", tag = \"v2\" }"
-expect_fail "two commits of one repository are a conflict" "تعارض" bash -c "cd '$WORK/conflict' && '$SX' fetch"
+expect_ok "two commits of one repository are two packages" bash -c "cd '$WORK/conflict' && '$SX' fetch"
+[[ "$(grep -c 'name = "base"' "$WORK/conflict/Supax.lock")" == 2 ]] && ok "the lock holds each of them" || bad "two commits in the lock" "$(cat "$WORK/conflict/Supax.lock")"
 project "$WORK/same" "[package]
 name = \"same\"
 
@@ -434,7 +436,7 @@ mkdir -p "$WORK/gitbuild/src"
 printf '[package]\nname = "gitbuild"\n\n[dependencies]\nchain = { git = "%s", tag = "v1" }\n' "$(url chain)" > "$WORK/gitbuild/Supax.toml"
 printf 'استورد chain.lib;\nعرف الرئيسية(): عدد { أرجع قيمة_chain() * 21; }\n' > "$WORK/gitbuild/src/main.sn"
 expect_ok "check runs the compiler on a git-dependency project" bash -c "cd '$WORK/gitbuild' && '$SX' check"
-if [[ ${#graph_args[@]} -gt 0 ]]; then
+if [[ "$graph_probe" != *SULTANC-CLI-UNKNOWN-OPTION* ]]; then
     grep -q 'to = "base"' "$WORK/gitbuild/build/supax/package-graph.toml" 2>/dev/null \
         && ok "a git project hands the compiler build/supax/package-graph.toml" || bad "package graph" "$(cat "$WORK/gitbuild/build/supax/package-graph.toml" 2>/dev/null)"
 else
@@ -443,7 +445,7 @@ else
 fi
 (cd "$WORK/gitbuild" && "$SX" run >/dev/null 2>&1); [[ $? == 42 ]] \
     && ok "a project with transitive git dependencies builds and runs" || bad "git run exit code"
-if [[ ${#graph_args[@]} -gt 0 ]]; then
+if [[ "$graph_probe" != *SULTANC-CLI-UNKNOWN-OPTION* ]]; then
     expect_fail "without the graph the compiler sees no packages (it never reads Supax.toml)" "chain.lib" \
         bash -c "cd '$WORK/gitbuild' && '$SULTANC' check src/main.sn"
 else
@@ -474,7 +476,9 @@ expect_ok "migrate writes the module lines and removes [imports-alias]" bash -c 
 expect_ok "migrate a second time changes nothing" bash -c "cd '$WORK/mig' && cp src/spell.sn /tmp/.sx_before_\$\$ && SUPAX_LANG=en '$SX' migrate | grep -q 'nothing to migrate' && cmp -s src/spell.sn /tmp/.sx_before_\$\$; r=\$?; rm -f /tmp/.sx_before_\$\$; exit \$r"
 
 # --- unit tests: tests/unit is a package that depends on Supax itself -------------
-expect_ok "unit tests (version requirements)" bash -c "cd '$ROOT/tests/unit' && rm -rf build && '$SX' run"
+# Supax's own packages are in the home that built it, so nothing is fetched.
+expect_ok "this supax builds itself" bash -c "cd '$ROOT' && SUPAX_HOME='$WORK/own-home' '$SX' build --locked --offline"
+expect_ok "unit tests (version requirements)" bash -c "cd '$ROOT/tests/unit' && rm -rf build && SUPAX_HOME='$WORK/own-home' '$SX' run --locked --offline"
 
 # --- index (registry) dependencies: name = "1.2" ------------------------------------
 sha256hex() { if command -v sha256sum >/dev/null 2>&1; then printf '%s' "$1" | sha256sum | cut -c1-64; else printf '%s' "$1" | shasum -a 256 | cut -c1-64; fi; }
@@ -1222,6 +1226,463 @@ out="$(cd "$K/app" && SUPAX_INDEX="file://$K/index" "$SX" add older 2>&1)"; code
 mv "$K/index" "$K/index.away"
 expect_ok "and the new Supax.lock needs no index" bash -c "cd '$K/app' && SUPAX_INDEX='file://$K/index' '$SX' fetch --locked"
 mv "$K/index.away" "$K/index"
+
+# --- values and dependencies shared by a workspace; default-members ---------------------------
+export SUPAX_INDEX="file://$K/index"
+W="$WORK/shared"; mkdir -p "$W/util/src" "$W/app/src" "$W/tool/src"
+cat > "$W/Supax.toml" <<'TOML'
+[workspace]
+members = ["app", "tool", "util"]
+default-members = ["app"]
+
+[workspace.package]
+version = "3.1.4"
+license = "MIT"
+authors = ["A", "B"]
+
+[workspace.dependencies]
+core1 = "1.4"
+util = { path = "util" }
+TOML
+printf '[package]\nname = "util"\nversion = "0.2.0"\n\n[lib]\npath = "src"\n' > "$W/util/Supax.toml"
+printf 'public def seven(): int {\n    return 7;\n}\n' > "$W/util/src/lib.sn"
+printf '[package]\nname = "app"\nversion.workspace = true\nlicense = { workspace = true }\n\n[dependencies]\nutil = { workspace = true }\ncore1.workspace = true\n' > "$W/app/Supax.toml"
+printf 'import util.lib;\n\ndef main(): int {\n    return seven();\n}\n' > "$W/app/src/main.sn"
+printf '[package]\nname = "tool"\nversion = "0.1.0"\n' > "$W/tool/Supax.toml"
+printf 'def main(): int {\n    return 0;\n}\n' > "$W/tool/src/main.sn"
+out="$(cd "$W" && SUPAX_LANG=en "$SX" build 2>&1)"; code=$?
+[[ $code == 0 && -x "$W/build/bin/app" && ! -e "$W/build/bin/tool" ]] && ok "at a workspace root, default-members are built" || bad "default-members ($code)" "$out"
+(cd "$W" && "$SX" run >/dev/null 2>&1); [[ $? == 7 ]] && ok "a member takes a path dependency from [workspace.dependencies], relative to the root" || bad "inherited path dependency"
+awk '/name = "app"/ { getline; print }' "$W/Supax.lock" | grep -q '3.1.4' && ok "a member takes its version from [workspace.package]" || bad "inherited version" "$(cat "$W/Supax.lock")"
+awk '/name = "core1"/ { getline; print }' "$W/Supax.lock" | grep -q '1.6.0' && ok "a member takes a version requirement from [workspace.dependencies]" || bad "inherited requirement" "$(cat "$W/Supax.lock")"
+expect_ok "--workspace builds every member" bash -c "cd '$W' && '$SX' build --workspace && test -x build/bin/tool"
+expect_fail "-p and --workspace are refused together" "choose one: -p or --workspace" bash -c "cd '$W' && SUPAX_LANG=en '$SX' build --workspace -p app"
+(cd "$W/tool" && "$SX" add core1 >/dev/null 2>&1 && "$SX" add util --dev >/dev/null 2>&1)
+grep -qx 'core1 = { workspace = true }' "$W/tool/Supax.toml" && ok "add takes a name in [workspace.dependencies] from there" || bad "add workspace dependency" "$(cat "$W/tool/Supax.toml")"
+(cd "$W" && "$SX" new extra --lib >/dev/null 2>&1); (cd "$W/tool" && "$SX" add extra >/dev/null 2>&1)
+grep -qx 'extra = { path = "../extra", version = "0.1.0" }' "$W/tool/Supax.toml" && ok "add takes a member by its name, with its path and version" || bad "add member" "$(cat "$W/tool/Supax.toml")"
+cp "$W/app/Supax.toml" "$W/app.keep"
+printf '[package]\nname = "app"\nhomepage.workspace = true\n' > "$W/app/Supax.toml"
+expect_fail "a value the workspace does not give is reported" "homepage" bash -c "cd '$W' && SUPAX_LANG=en '$SX' fetch"
+printf '[package]\nname = "app"\n\n[dependencies]\nnothere.workspace = true\n' > "$W/app/Supax.toml"
+expect_fail "a dependency the workspace does not give is reported" 'nothere' bash -c "cd '$W' && SUPAX_LANG=en '$SX' fetch"
+printf '[package]\nname = "app"\nversion.workspace = false\n' > "$W/app/Supax.toml"
+expect_fail "workspace = false is refused" "workspace" bash -c "cd '$W' && SUPAX_LANG=en '$SX' fetch"
+mv "$W/app.keep" "$W/app/Supax.toml"
+cp "$W/Supax.toml" "$W/keep"; sed -i.bak 's/^default-members.*/default-members = ["other"]/' "$W/Supax.toml"
+expect_fail "a default member must be a member" "default-members" bash -c "cd '$W' && SUPAX_LANG=en '$SX' fetch"
+mv "$W/keep" "$W/Supax.toml"
+printf '[package]\nname = "alone"\nversion.workspace = true\n' > "$K/app/Supax.toml"
+expect_fail "workspace = true outside a workspace is refused" "workspace" bash -c "cd '$K/app' && SUPAX_LANG=en '$SX' fetch"
+
+# --- version together with path or git ------------------------------------------------------------
+P="$WORK/both"; mkdir -p "$P/near/src" "$P/app/src"
+near() { printf '[package]\nname = "core1"\n%s\n[lib]\npath = "src"\n' "$1" > "$P/near/Supax.toml"; }
+app() { # "dependency and patch lines": a fresh $P/app
+    rm -f "$P/app/Supax.lock"; printf '[package]\nname = "app"\nversion = "0.1.0"\n\n%b' "$1" > "$P/app/Supax.toml"
+}
+near 'version = "1.4.5"'; printf 'public def v_core1(): int {\n    return 45;\n}\n' > "$P/near/src/lib.sn"
+printf 'import core1.lib;\n\ndef main(): int {\n    return v_core1();\n}\n' > "$P/app/src/main.sn"
+app '[dependencies]\ncore1 = { path = "../near", version = "1.4" }\n'
+(cd "$P/app" && "$SX" run >/dev/null 2>&1); [[ $? == 45 ]] && ok "path with a version it meets: the path is used" || bad "path and version"
+app '[dependencies]\ncore1 = { path = "../near", version = "2" }\n'
+expect_fail "path with a version it does not meet is refused" 'requires "2", but the package at its source has version 1.4.5' bash -c "cd '$P/app' && SUPAX_LANG=en '$SX' fetch"
+near ''; expect_fail "path with a version needs a version in the package" "no version" bash -c "cd '$P/app' && SUPAX_LANG=en '$SX' fetch"
+near 'version = "1.4.5"'
+app "[dependencies]\ncore1 = { git = \"file://$K/src/core1\", version = \"3\" }\n"
+expect_fail "git with a version it does not meet is refused" 'requires "3", but the package at its source has version 2.0.0' bash -c "cd '$P/app' && SUPAX_LANG=en '$SX' fetch"
+mkdir -p "$K/src/both1/local/src"; printf '[package]\nname = "core1"\nversion = "1.4.9"\n\n[lib]\npath = "src"\n' > "$K/src/both1/local/Supax.toml"
+printf 'public def v_core1(): int {\n    return 49;\n}\n' > "$K/src/both1/local/src/lib.sn"
+release both1 1.0.0 'core1 = { path = "local", version = "1.2" }\n'
+(cd "$K/index" && git_q add -A && git_q commit -qm both1)
+grep -q 'version = "1.0.0"' "$K/index/packages/bo/th/both1.toml" && ok "package takes a path dependency that has a version" || bad "package path+version" "$(cat "$K/index/packages/bo/th/both1.toml")"
+app '[dependencies]\nboth1 = "1"\n'
+(cd "$P/app" && "$SX" fetch >/dev/null 2>&1); awk '/name = "core1"/ { getline; print; getline; print }' "$P/app/Supax.lock" | grep -q '1.6.0' \
+    && grep -c 'source = "registry"' "$P/app/Supax.lock" | grep -qx 2 && ok "a package from the index takes that dependency from the index" || bad "published path+version" "$(cat "$P/app/Supax.lock")"
+
+# --- [patch] ----------------------------------------------------------------------------------------
+app '[dependencies]\ncore1 = "1"\nolder = "1"\n\n[patch.index]\ncore1 = { path = "../near" }\n'
+out="$(cd "$P/app" && SUPAX_LANG=en "$SX" run 2>&1)"; code=$?
+[[ $code == 45 && "$out" != *warning* ]] && ! grep -q '1.4.0' "$P/app/Supax.lock" && grep -q 'path = "../near"' "$P/app/Supax.lock" \
+    && ok "[patch.index] replaces an index package for the whole graph" || bad "patch.index ($code)" "$out$(cat "$P/app/Supax.lock")"
+expect_ok "a patched Supax.lock is stable" bash -c "cd '$P/app' && '$SX' fetch --locked"
+app "[dependencies]\ncore1 = \"1\"\n\n[patch.\"file://$K/index\"]\ncore1 = { path = \"../near\" }\n"
+(cd "$P/app" && "$SX" run >/dev/null 2>&1); [[ $? == 45 ]] && ok "the index can be named by its URL in [patch]" || bad "patch by index URL"
+sed -i.bak '/^\[patch/,$d' "$P/app/Supax.toml"
+(cd "$P/app" && "$SX" fetch >/dev/null 2>&1); grep -q 'version = "1.6.0"' "$P/app/Supax.lock" && ! grep -q near "$P/app/Supax.lock" \
+    && ok "without the patch the index package returns" || bad "patch removed" "$(cat "$P/app/Supax.lock")"
+app '[dependencies]\ncore1 = "2"\n\n[patch.index]\ncore1 = { path = "../near" }\n'
+out="$(cd "$P/app" && SUPAX_LANG=en "$SX" fetch 2>&1)"
+[[ "$out" == *'warning: the patch "core1 v1.4.5" in [patch.index] is not used'* ]] && grep -q '^\[\[patch.unused\]\]' "$P/app/Supax.lock" \
+    && ok "a patch no requirement accepts gives a warning and is recorded as unused" || bad "unused patch" "$out$(cat "$P/app/Supax.lock")"
+expect_ok "a Supax.lock with an unused patch is stable" bash -c "cd '$P/app' && '$SX' fetch --locked"
+app '[dependencies]\ncore1 = "1"\n\n[patch.index]\ncore1 = "1"\n'
+expect_fail "a patch from the source it replaces is refused" "points to the source it replaces" bash -c "cd '$P/app' && SUPAX_LANG=en '$SX' fetch"
+app '[dependencies]\ncore1 = "1"\n\n[patch.other]\ncore1 = { path = "../near" }\n'
+expect_fail "an unknown [patch] source is refused" 'write [patch.index]' bash -c "cd '$P/app' && SUPAX_LANG=en '$SX' fetch"
+# A git source: base, which json asks for too, replaced by a local package, then by another repository.
+mkdir -p "$P/base/src"; printf '[package]\nname = "base"\nversion = "9.0.0"\n\n[lib]\npath = "src"\n' > "$P/base/Supax.toml"
+printf 'عام عرف قيمة_base(): عدد { أرجع 99; }\n' > "$P/base/src/lib.sn"
+printf 'استورد base.lib;\nعرف الرئيسية(): عدد { أرجع قيمة_base(); }\n' > "$P/app/src/main.sn"
+app "[dependencies]\nbase = { git = \"$(url base)\", tag = \"v1\" }\njson = { git = \"$(url json)\", tag = \"v1\" }\n\n[patch.\"$(url base)\"]\nbase = { path = \"../base\" }\n"
+out="$(cd "$P/app" && "$SX" run 2>&1)"; code=$?
+[[ $code == 99 ]] && ! grep -q "$(url base)" "$P/app/Supax.lock" && ok "[patch.\"<git url>\"] replaces a repository's package for the whole graph" || bad "patch git ($code)" "$out$(cat "$P/app/Supax.lock")"
+(cd "$P/base" && git_q init -q && git_q add -A && git_q commit -qm fork)
+app "[dependencies]\njson = { git = \"$(url json)\", tag = \"v1\" }\nbase = { git = \"$(url base)\", tag = \"v1\" }\n\n[patch.\"$(url base)\"]\nbase = { git = \"file://$P/base\" }\n"
+out="$(cd "$P/app" && "$SX" run 2>&1)"; code=$?
+[[ $code == 99 ]] && grep -q "file://$P/base" "$P/app/Supax.lock" && ok "a patch can be another git repository" || bad "patch git by git ($code)" "$out"
+sed -i.bak 's/return 99/&/; s/99/98/' "$P/base/src/lib.sn"; (cd "$P/base" && git_q commit -qam next)
+(cd "$P/app" && "$SX" run >/dev/null 2>&1); [[ $? == 99 ]] && (cd "$P/app" && "$SX" update >/dev/null 2>&1; "$SX" run >/dev/null 2>&1; [[ $? == 98 ]]) \
+    && ok "a git patch is pinned in Supax.lock until update" || bad "patch pin"
+printf '\n[patch.index]\ncore1 = { path = "../../both/near" }\n' >> "$W/tool/Supax.toml"
+out="$(cd "$W" && SUPAX_LANG=en "$SX" fetch 2>&1)"
+[[ "$out" == *'[patch] in the workspace member "tool" has no effect'* ]] && ok "[patch] outside the workspace root gives a warning" || bad "patch in member" "$out"
+
+# --- update --precise and --dry-run -----------------------------------------------------------------
+app '[dependencies]\ncore1 = "1"\n'; (cd "$P/app" && "$SX" fetch >/dev/null 2>&1); cp "$P/app/Supax.lock" "$P/lock"
+out="$(cd "$P/app" && SUPAX_QUIET= SUPAX_LANG=en "$SX" update core1 --precise 1.2.0 --dry-run 2>&1)"
+[[ "$out" == *'Downgrading core1 v1.6.0 -> v1.2.0'*'was not written'* ]] && cmp -s "$P/lock" "$P/app/Supax.lock" && ok "update --dry-run shows the changes and writes nothing" || bad "update --dry-run" "$out"
+(cd "$P/app" && "$SX" update core1 --precise 1.2.0 >/dev/null 2>&1); grep -q 'version = "1.2.0"' "$P/app/Supax.lock" && ok "update --precise pins that version" || bad "update --precise" "$(cat "$P/app/Supax.lock")"
+expect_ok "a precise version stays pinned" bash -c "cd '$P/app' && '$SX' fetch --locked"
+expect_fail "--precise outside the requirement is refused" 'does not accept 2.0.0' bash -c "cd '$P/app' && SUPAX_LANG=en '$SX' update core1 --precise 2.0.0"
+expect_fail "--precise with a version the index does not have is refused" 'no version "1.3.0"' bash -c "cd '$P/app' && SUPAX_LANG=en '$SX' update core1 --precise 1.3.0"
+expect_fail "--precise needs one name" "exactly one name" bash -c "cd '$P/app' && SUPAX_LANG=en '$SX' update --precise 1.2.0"
+out="$(cd "$P/app" && SUPAX_QUIET= SUPAX_LANG=en "$SX" update 2>&1)"; [[ "$out" == *'Updating core1 v1.2.0 -> v1.6.0'* ]] && ok "update lists what changed" || bad "update changes" "$out"
+app '[dependencies]\ncore1 = "1"\n\n[patch.index]\ncore1 = { path = "../near" }\n'
+expect_fail "--precise on a patched package is refused" "is replaced in [patch]" bash -c "cd '$P/app' && SUPAX_LANG=en '$SX' update core1 --precise 1.2.0"
+first="$(git -C "$P/base" rev-parse HEAD~1)"; second="$(git -C "$P/base" rev-parse HEAD)"
+app "[dependencies]\nbase = { git = \"file://$P/base\" }\n"; (cd "$P/app" && "$SX" fetch >/dev/null 2>&1)
+out="$(cd "$P/app" && SUPAX_QUIET= SUPAX_LANG=en "$SX" update base --precise "${first:0:12}" 2>&1)"
+[[ "$out" == *"-> #${first:0:8}"* ]] && grep -q "commit = \"$first\"" "$P/app/Supax.lock" && ok "update --precise pins a git commit" || bad "update --precise git" "$out"
+expect_ok "a precise commit stays pinned" bash -c "cd '$P/app' && '$SX' fetch --locked"
+(cd "$P/app" && "$SX" update base >/dev/null 2>&1); grep -q "commit = \"$second\"" "$P/app/Supax.lock" && ok "a later update moves it to the head again" || bad "update after precise"
+app '[dependencies]\ncore1 = { path = "../near" }\n'
+expect_fail "--precise on a local package is refused" "is a local package" bash -c "cd '$P/app' && SUPAX_LANG=en '$SX' update core1 --precise 1.2.0"
+
+# --- tree --invert, --depth, --duplicates -------------------------------------------------------------
+app '[dependencies]\ncore1 = "2"\nouter = "1"\nolder = "1"\n\n[dev-dependencies]\nbase = { path = "../base" }\n'
+tree() { (cd "$P/app" && SUPAX_LANG=en "$SX" tree "$@" 2>&1); }
+out="$(tree --invert inner)"; [[ "$out" == $'inner v1.0.0\n  - outer v1.0.0\n    - app v0.1.0' ]] && ok "tree --invert shows what depends on a package" || bad "tree --invert" "$out"
+out="$(tree -i base)"; [[ "$out" == 'base v9.0.0 (../base)'$'\n[dev-dependencies]\n  - app v0.1.0' ]] && ok "tree --invert keeps [dev-dependencies] apart" || bad "tree --invert dev" "$out"
+out="$(tree --depth 1)"; [[ "$out" == *"- outer v1.0.0"* && "$out" != *"inner"* ]] && ok "tree --depth stops at that level" || bad "tree --depth" "$out"
+out="$(tree -d)"; [[ "$out" == $'core1 v2.0.0\n  - app v0.1.0\n\ncore1 v1.2.0\n'*'- older v1.0.0'* && "$out" == *'- inner v1.0.0'* ]] && ok "tree --duplicates shows a package in two versions and who asks for each" || bad "tree --duplicates" "$out"
+out="$(tree -i core1)"; [[ "$out" == *'more than one package is named "core1"; give the version: core1@2.0.0, core1@1.2.0'* ]] && ok "an ambiguous --invert name asks for the version" || bad "tree --invert ambiguous" "$out"
+out="$(tree -i core1@2.0.0)"; [[ "$out" == $'core1 v2.0.0\n  - app v0.1.0' ]] && ok "--invert takes name@version" || bad "tree --invert version" "$out"
+expect_fail "--invert with an unknown name is refused" 'no package named "nope" in the graph' tree -i nope
+expect_fail "--depth needs a number" '--depth needs a number' tree --depth two
+app '[dependencies]\ncore1 = "2"\n'; out="$(tree -d)"; [[ "$out" == *"nothing to print"* ]] && ok "tree --duplicates says when there are none" || bad "tree -d none" "$out"
+
+# --- search and info ------------------------------------------------------------------------------------
+N="$WORK/nowhere"; mkdir -p "$N"
+sup() { (cd "$N" && SUPAX_LANG=en "$SX" "$@" 2>&1); }
+H="$K/index/packages/hash/$(sha256hex حساب | cut -c1-2)"; mkdir -p "$H"
+{ printf 'name = "حساب"\n'; sed -n '3,$p' "$K/index/packages/gh/os/ghost.toml"; } > "$H/$(sha256hex حساب).toml"
+{ printf 'name = "ererer"\n'; sed -n '3,$p' "$K/index/packages/ou/te/outer.toml"; printf 'yanked = true\n'; } > "$K/index/packages/ererer.toml"
+mkdir -p "$K/index/packages/er/er"; mv "$K/index/packages/ererer.toml" "$K/index/packages/er/er/ererer.toml"
+(cd "$K/index" && awk '{ print } /^version = "2.0.0"/ { last = 1 } last && /^checksum/ { print "yanked = true"; last = 0 }' packages/co/re/core1.toml > core1.new && mv core1.new packages/co/re/core1.toml && git_q add -A && git_q commit -qm names)
+out="$(sup search er)"; [[ "$out" == $'# ererer: every version is yanked\ninner = "1.1.0"\nolder = "1.0.0"\nouter = "1.0.0"' ]] && ok "search lists the packages with the text in their names, ready for Supax.toml" || bad "search" "$out"
+out="$(sup search core1)"; [[ "$out" == 'core1 = "1.6.0"' ]] && ok "search shows the newest version that is not yanked" || bad "search yanked" "$out"
+out="$(sup search er ou)"; [[ "$out" == 'outer = "1.0.0"' ]] && ok "search takes several words" || bad "search words" "$out"
+out="$(sup search o --limit 2)"; [[ "$out" == $'older = "1.0.0"\nouter = "1.0.0"\n… and '*' more (use --limit '* ]] && ok "search puts names that start with the text first, and says how many are left" || bad "search --limit" "$out"
+out="$(sup search حســأب)"; [[ "$out" == '"حساب" = "1.1.0"' ]] && ok "search finds an Arabic name with the identity rules of the index" || bad "search Arabic" "$out"
+out="$(sup search)"; [[ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" == 8 && "$out" == *'both1 = "1.0.0"'*'core1 = '*'"حساب" = '* && "$out" != *more* ]] && ok "search without a word lists every package" || bad "search all" "$out"
+for n in 1 2 3 4 5 6; do mkdir -p "$K/index/packages/ex/tr"; sed "s/^name.*/name = \"extra$n\"/" "$K/index/packages/ol/de/older.toml" > "$K/index/packages/ex/tr/extra$n.toml"; done
+sed 's/^name.*/name = "e"/' "$K/index/packages/ol/de/older.toml" > "$K/index/packages/1.toml"; mkdir -p "$K/index/packages/1"; mv "$K/index/packages/1.toml" "$K/index/packages/1/e.toml"
+(cd "$K/index" && git_q add -A && git_q commit -qm more)
+out="$(sup search e --offline)"; [[ "$out" != *extra1* ]] && ok "search --offline reads the cached index" || bad "search --offline" "$out"
+out="$(sup search e)"; [[ "$out" == $'e = "1.0.0"\n'* && "$(printf '%s\n' "$out" | grep -c ' = "')" -le 10 && "$out" == *"… and "* ]] && ok "search shows the exact name first, and ten at most" || bad "search default limit" "$out"
+[[ "$(sup search | wc -l | tr -d ' ')" == 15 ]] && ok "the list of every package has no limit" || bad "search all, no limit" "$(sup search)"
+[[ "$(sup search --limit 3 2>/dev/null | head -c 4000 | grep -c .)" == 4 ]] && ok "unless --limit is given" || bad "search all --limit" "$(sup search --limit 3)"
+for n in {1..101}; do sed "s/^name.*/name = \"many$n\"/" "$K/index/packages/ol/de/older.toml" > "$K/many$n.toml"; mkdir -p "$K/index/packages/ma/ny"; mv "$K/many$n.toml" "$K/index/packages/ma/ny/"; done
+(cd "$K/index" && git_q add -A && git_q commit -qm many)
+[[ "$(sup search many --limit 100 | tail -1)" == "… and 1 more" ]] && ok "at the highest --limit, search says how many are left and suggests no other" || bad "search --limit 100" "$(sup search many --limit 100 | tail -1)"
+expect_ok "search has an Arabic name" bash -c "cd '$N' && '$SX' ابحث core1 | grep -q '^core1 = '"
+out="$(sup search zzz)"; [[ "$out" == *"no package in the index"* ]] && ok "search says when nothing matches" || bad "search none" "$out"
+expect_fail "search --limit takes 1 to 100" "from 1 to 100" sup search er --limit 101
+dir="$K/src/about"; mkdir -p "$dir/src"; printf 'public def v(): int {\n    return 1;\n}\n' > "$dir/src/lib.sn"
+printf '[package]\nname = "about"\nversion = "1.0.0"\ndescription = "Says what it is."\nlicense = "MIT"\nkeywords = ["one", "two"]\nhomepage = "https://example.com"\nsultanc-version = "0.1.2"\n\n[lib]\npath = "src"\n\n[dependencies]\ncore1 = "1"\n' > "$dir/Supax.toml"
+(cd "$dir" && git_q init -q && git_q add -A && git_q commit -qm 1); file="$K/index/packages/ab/ou/about.toml"; mkdir -p "$(dirname "$file")"
+{ printf 'name = "about"\n\n'; (cd "$dir" && "$SX" package --git "file://$dir" 2>/dev/null | sed 1d); } > "$file"; (cd "$K/index" && git_q add -A && git_q commit -qm about)
+out="$(sup info about)"
+[[ "$out" == $'about #one #two\nSays what it is.\nversion: 1.0.0\nlicense: MIT\nsultanc-version: 0.1.2\nhomepage: https://example.com\nrepository: file://'* ]] && ok "info shows a package of the index" || bad "info" "$out"
+out="$(sup info about --verbose)"; [[ "$out" == *$'dependencies:\n  core1 1'* ]] && ok "info --verbose lists the dependencies" || bad "info --verbose" "$out"
+out="$(sup info core1@1.2.0)"; [[ "$out" == *"version: 1.2.0 (latest 1.6.0)"*"license: unknown"* ]] && ok "info takes name@version and names the latest" || bad "info version" "$out"
+expect_fail "info with a version the index does not have is refused" 'no version "7.0.0"' sup info core1@7.0.0
+expect_fail "info with an unknown name is refused" 'no package named "nope"' sup info nope
+app '[dependencies]\ncore1 = "1.4"\n'; (cd "$P/app" && "$SX" update core1 --precise 1.4.0 >/dev/null 2>&1)
+out="$(cd "$P/app" && SUPAX_LANG=en "$SX" info core1 2>&1)"; [[ "$out" == *"version: 1.4.0 (latest 1.6.0)"*"supax tree --invert core1@1.4.0"* ]] && ok "inside a project, info shows the version the project uses" || bad "info in a project" "$out"
+
+# --- examples --------------------------------------------------------------------------------------------
+E="$WORK/examples"; mkdir -p "$E/src" "$E/examples" "$E/tests"
+printf '[package]\nname = "shapes"\nversion = "1.2.3-rc.1"\nauthors = ["A", "B"]\ndescription = "d"\n\n[lib]\npath = "src"\n\n[dev-dependencies]\nbase = { path = "../both/base" }\n' > "$E/Supax.toml"
+printf 'public def area(): int {\n    return 6;\n}\n' > "$E/src/lib.sn"
+printf 'import shapes.lib;\nاستورد base.lib;\n\ndef main(): int {\n    return area() + قيمة_base();\n}\n' > "$E/examples/draw.sn"
+printf 'import shapes.lib;\n\ndef main(): int {\n    return area();\n}\n' > "$E/examples/plain.sn"
+(cd "$E" && "$SX" run --example draw >/dev/null 2>&1); [[ $? == 104 ]] && ok "run --example sees the library and [dev-dependencies]" || bad "run --example" "$(cd "$E" && SUPAX_LANG=en "$SX" run --example draw 2>&1)"
+[[ -x "$E/build/examples/draw" && ! -e "$E/build/examples/plain" ]] && ok "an example is built into build/examples/" || bad "build/examples"
+expect_ok "build --examples builds them all" bash -c "cd '$E' && '$SX' build --examples && test -x build/examples/plain"
+expect_ok "check --example checks one" bash -c "cd '$E' && '$SX' check --example plain"
+expect_fail "an unknown example lists the examples" 'no example named "nope". Examples: draw, plain' bash -c "cd '$E' && SUPAX_LANG=en '$SX' run --example nope"
+if [[ $HAS_TEST == 1 ]]; then
+    printf 'import std.debug.assert;\n\n@@test\ndef fine(): unit {\n    assert(true);\n}\n' > "$E/tests/t.sn"
+    rm -rf "$E/build"; out="$(cd "$E" && SUPAX_LANG=en "$SX" test 2>&1)"; code=$?
+    [[ $code == 0 && "$out" == *"PASS fine"* && -x "$E/build/examples/draw" ]] && ok "test builds the examples" || bad "test builds examples ($code)" "$out"
+    printf 'import shapes.lib;\n\ndef main(): int {\n    return gone();\n}\n' > "$E/examples/plain.sn"
+    expect_fail "test fails when an example does not compile" "gone" bash -c "cd '$E' && SUPAX_LANG=en '$SX' test"
+    expect_ok "test --test builds no example" bash -c "cd '$E' && '$SX' test --test t"
+    printf 'import std.debug.assert;\n\ndef main(): int {\n    return 0;\n}\n\n@@test\ndef inside(): unit {\n    assert(true);\n}\n' > "$E/examples/plain.sn"
+    out="$(cd "$E" && SUPAX_LANG=en "$SX" test --example plain 2>&1)"; [[ "$out" == *"PASS inside"* && "$out" != *"PASS fine"* ]] && ok "test --example runs the tests in an example" || bad "test --example" "$out"
+else
+    for n in 1 2 3 4; do ok "examples and tests (skipped: no sultanc test)"; done
+fi
+printf 'def main(): int {\nreturn 0;\n}\n' > "$E/examples/plain.sn"
+out="$(cd "$E" && "$SX" fmt --check 2>&1)"; [[ "$out" == *"examples/plain.sn"* ]] && ok "fmt covers examples/" || bad "fmt examples" "$out"
+
+# --- package values in the environment of what Supax runs --------------------------------------------------
+cat > "$E/examples/env.sn" <<'SN'
+استورد المكتبة.بيئة.بيئة_العمل;
+استورد المكتبة.دخ.اطبع_سطر;
+
+عرف اعرض(الاسم: نص): فراغ {
+    طابق متغير_بيئة(&الاسم) مع
+    | نتيجة.نجح(اختياري.موجود(ق)) -> { اطبع_سطر(ق); }
+    | _ -> { اطبع_سطر(«-»); };
+}
+
+عرف الرئيسية(): عدد {
+    اعرض(«SUPAX_PKG_NAME»);
+    اعرض(«SUPAX_PKG_VERSION»);
+    اعرض(«SUPAX_PKG_VERSION_MAJOR»);
+    اعرض(«SUPAX_PKG_VERSION_PATCH»);
+    اعرض(«SUPAX_PKG_VERSION_PRE»);
+    اعرض(«SUPAX_PKG_AUTHORS»);
+    اعرض(«SUPAX_PKG_DESCRIPTION»);
+    اعرض(«SUPAX_MANIFEST_DIR»);
+    أرجع 0;
+}
+SN
+out="$(cd "$E" && "$SX" run --example env 2>&1)"
+[[ "$out" == $'shapes\n1.2.3-rc.1\n1\n3\nrc.1\nA:B\nd\n'"$E" ]] && ok "run gives the program the package's values in its environment" || bad "package environment" "$out"
+
+# --- --verbose, --manifest-path, add and remove --dry-run ----------------------------------------------------
+V="$WORK/verbose"; (mkdir -p "$V" && cd "$V" && SUPAX_LANG=en "$SX" new prog >/dev/null 2>&1)
+out="$(cd "$V/prog" && SUPAX_QUIET= SUPAX_LANG=en "$SX" build -v 2>&1)"; [[ "$out" == *'Running `'*'-o '* ]] && ok "--verbose prints the compiler command" || bad "--verbose" "$out"
+out="$(cd "$V/prog" && SUPAX_QUIET= SUPAX_LANG=en "$SX" --verbose build 2>&1)"; [[ "$out" == *"Fresh src/main.sn"* && "$out" != *'Running `'*' -o '* ]] && ok "--verbose names what needed no compiling" || bad "--verbose fresh" "$out"
+expect_fail "--quiet and --verbose are refused together" "cannot be used together" bash -c "cd '$V/prog' && SUPAX_LANG=en '$SX' build -q -v"
+expect_ok "--manifest-path builds a project from elsewhere" bash -c "cd '$N' && rm -rf '$V/prog/build' && '$SX' build --manifest-path '$V/prog/Supax.toml' && test -x '$V/prog/build/bin/prog'"
+expect_ok "--manifest-path takes a relative path" bash -c "cd '$V' && '$SX' check --manifest-path prog/Supax.toml"
+expect_fail "--manifest-path wants the file, not the directory" "names the file, not its directory" bash -c "cd '$V' && SUPAX_LANG=en '$SX' check --manifest-path prog"
+expect_fail "--manifest-path to a missing file is refused" "does not exist" bash -c "cd '$V' && SUPAX_LANG=en '$SX' check --manifest-path other/Supax.toml"
+(cd "$V/prog" && "$SX" fetch >/dev/null 2>&1); cp "$V/prog/Supax.toml" "$V/toml"; cp "$V/prog/Supax.lock" "$V/lock"
+out="$(cd "$V/prog" && SUPAX_QUIET= SUPAX_LANG=en "$SX" add core1@1 --dry-run 2>&1)"
+[[ "$out" == *'Added core1 = "1"'*"were not changed (--dry-run)"* ]] && cmp -s "$V/toml" "$V/prog/Supax.toml" && cmp -s "$V/lock" "$V/prog/Supax.lock" && ok "add --dry-run changes no file" || bad "add --dry-run" "$out"
+expect_fail "add --dry-run still finds that a dependency cannot be resolved" 'no version' bash -c "cd '$V/prog' && SUPAX_LANG=en '$SX' add core1@7 --dry-run"
+(cd "$V/prog" && "$SX" add core1@1 >/dev/null 2>&1); cp "$V/prog/Supax.toml" "$V/toml"
+out="$(cd "$V/prog" && SUPAX_LANG=en "$SX" remove core1 --dry-run 2>&1)"; cmp -s "$V/toml" "$V/prog/Supax.toml" && [[ "$out" == *"were not changed"* ]] && ok "remove --dry-run changes no file" || bad "remove --dry-run" "$out"
+
+# --- a fresh index and project for what follows ---------------------------------------------------------------
+K="$WORK/more"; mkdir -p "$K/index/packages" "$K/app/src"; printf 'version = 1\n' > "$K/index/config.toml"
+on() { local dir="$1"; shift; (cd "$dir" && SUPAX_LANG=en "$SX" "$@" 2>&1); } # DIR command...
+loud() { local dir="$1"; shift; (cd "$dir" && SUPAX_QUIET= SUPAX_LANG=en "$SX" "$@" 2>&1); } # the same, with the status lines
+manifest() { mkdir -p "$1/src"; rm -f "$1/Supax.lock"; printf '[package]\nname = "%s"\nversion = "0.1.0"\n\n%b' "$(basename "$1")" "$2" > "$1/Supax.toml"; } # DIR "lines"
+main() { printf '%b\ndef main(): int {\n    return %s;\n}\n' "$2" "$3" > "$1/src/main.sn"; } # DIR "imports" expression
+commit_index() { (cd "$K/index" && { [ -d .git ] || git_q init -q; } && git_q add -A && git_q commit -qm "$1"); }
+release core1 1.2.0 ''; release core1 1.4.0 ''; release other 1.0.0 ''; commit_index one
+export SUPAX_INDEX="file://$K/index"
+
+# --- the index is fetched once ---
+A="$K/app"; manifest "$A" ''; main "$A" '' 0
+mkdir -p "$K/bin"; printf '#!/bin/sh\necho "$@" >> "%s/git.log"\nexec %s "$@"\n' "$K" "$(command -v git)" > "$K/bin/git"; chmod +x "$K/bin/git"
+(cd "$A" && PATH="$K/bin:$PATH" "$SX" add core1 >/dev/null 2>&1)
+[[ "$(grep -c "fetch.*$K/index" "$K/git.log")" == 1 ]] && grep -q '^core1 = "1.4.0"' "$A/Supax.toml" && ok "add without a version fetches the index once" || bad "add fetches" "$(cat "$K/git.log")"
+
+# --- member patterns ---
+G="$K/globs"; for d in libs/one libs/two libs/old libs/deep/three apps/web-1 apps/web-2 apps/api; do mkdir -p "$G/$d/src"; n="${d##*/}"; printf '[package]\nname = "%s"\n\n[lib]\npath = "src"\n' "${n//-/_}" > "$G/$d/Supax.toml"; done
+printf '[workspace]\nmembers = ["libs/**", "apps/web-?", "apps/a[a-p]i"]\nexclude = ["libs/old"]\n' > "$G/Supax.toml"
+out="$(on "$G" tree)"; [[ "$(printf '%s\n' "$out" | grep -c .)" == 6 && "$out" == *one* && "$out" == *three* && "$out" == *web_1* && "$out" == *api* && "$out" != *old* ]] && ok "members takes **, ? and [...]" || bad "member patterns" "$out"
+printf '[workspace]\nmembers = ["libs/o*", "nothing-*"]\n' > "$G/Supax.toml"; out="$(on "$G" tree)"; [[ "$out" == *one* ]] && ok "a pattern that matches nothing is no error" || bad "pattern without matches" "$out"
+printf '[workspace]\nmembers = ["libs/[a"]\n' > "$G/Supax.toml"; out="$(on "$G" tree)"; code=$?; [[ $code == 1 && "$out" == *'libs/[a'* ]] && ok "a broken pattern is refused" || bad "broken pattern" "$out"
+
+# --- a dependency under another name ---
+manifest "$A" '[dependencies]\nengine = { package = "core1", version = "1.2" }\n'; main "$A" 'import engine.lib;' 'v_core1() + 6'
+(cd "$A" && "$SX" run >/dev/null 2>&1); code=$?; [[ $code == 7 ]] && grep -q '^name = "core1"' "$A/Supax.lock" && ok "package = imports a dependency under another name" || bad "renamed dependency ($code)" "$(on "$A" build)"
+manifest "$A" ''; on "$A" add core1 --rename engine >/dev/null; grep -q '^engine = { version = "1.4.0", package = "core1" }$' "$A/Supax.toml" && ok "add --rename writes package" || bad "add --rename" "$(cat "$A/Supax.toml")"
+expect_fail "package = must be what is at the source" 'core1' bash -c "cd '$A' && printf '[package]\nname = \"app\"\n\n[dependencies]\nengine = { package = \"nope\", path = \"../src/core1\" }\n' > Supax.toml && SUPAX_LANG=en '$SX' fetch"
+manifest "$A" '[dependencies]\nold = { package = "core1", version = "=1.2.0" }\ncore1 = "=1.4.0"\n'; out="$(on "$A" build)"; code=$?; [[ $code == 1 && "$out" == *core1* ]] && ok "two releases of one range still conflict under two names" || bad "renamed twice" "$out"
+
+# --- [target.<condition>.dependencies] ---
+T="$K/targets"; manifest "$T" "[target.'cfg(target_os = \"linux\")'.dependencies]\ncore1 = \"1\"\n\n[target.'cfg(windows)'.dependencies]\nother = \"1\"\n"; main "$T" '' 0
+out="$(on "$T" tree --target x86_64-unknown-linux-gnu)"; [[ "$out" == *core1* && "$out" != *other* ]] && ok "tree shows what a target needs" || bad "tree --target" "$out"
+out="$(on "$T" tree --target x86_64-pc-windows-msvc)"; [[ "$out" != *core1* && "$out" == *other* ]] && ok "and what another needs" || bad "tree --target windows" "$out"
+out="$(on "$T" tree --target all)"; [[ "$out" == *core1* && "$out" == *other* ]] && grep -q 'name = "other"' "$T/Supax.lock" && grep -q 'name = "core1"' "$T/Supax.lock" && ok "Supax.lock and tree --target all hold every target" || bad "tree --target all" "$out"
+manifest "$T" "[target.'cfg(any(linux, macos))'.dependencies]\ncore1 = \"1\"\n"; expect_fail "a condition that is not understood is refused" "cfg(any(linux, macos))" bash -c "cd '$T' && SUPAX_LANG=en '$SX' fetch"
+manifest "$T" ''; on "$T" add core1 --target 'cfg(unix)' >/dev/null; grep -qF "[target.'cfg(unix)'.dependencies]" "$T/Supax.toml" && ok "add --target writes the table" || bad "add --target" "$(cat "$T/Supax.toml")"
+on "$T" add other@1 --target 'cfg(unix)' --dev >/dev/null; on "$T" remove core1 --target 'cfg(unix)' >/dev/null; grep -qF "[target.'cfg(unix)'.dev-dependencies]" "$T/Supax.toml" && ! grep -q '^core1' "$T/Supax.toml" && ok "remove --target takes from that table" || bad "remove --target" "$(cat "$T/Supax.toml")"
+
+# --- several commits of one repository ---
+C="$K/src/core1"; first="$(git -C "$C" rev-parse HEAD~1)"
+mkdir -p "$K/uses"; for v in a b; do manifest "$K/uses/$v" ""; printf 'public def u_%s(): int {\n    return 1;\n}\n' $v > "$K/uses/$v/src/lib.sn"; done
+printf '[package]\nname = "a"\nversion = "1.0.0"\n\n[lib]\npath = "src"\n\n[dependencies]\ncore1 = { git = "file://%s", rev = "%s" }\n' "$C" "$first" > "$K/uses/a/Supax.toml"
+printf '[package]\nname = "b"\nversion = "1.0.0"\n\n[lib]\npath = "src"\n\n[dependencies]\ncore1 = { git = "file://%s" }\n' "$C" > "$K/uses/b/Supax.toml"
+manifest "$A" '[dependencies]\na = { path = "../uses/a" }\nb = { path = "../uses/b" }\n'; main "$A" 'import a.lib;\nimport b.lib;' 'u_a() + u_b()'
+out="$(on "$A" fetch)"; [[ "$(grep -c "^commit" "$A/Supax.lock")" == 2 ]] && grep -q "$first" "$A/Supax.lock" && ok "two packages may use two commits of one repository" || bad "two commits" "$out"
+(cd "$A" && "$SX" run >/dev/null 2>&1); [[ $? == 2 ]] && ok "and the program builds with both" || bad "two commits, build" "$(on "$A" build)"
+cp "$A/Supax.lock" "$K/lock"; on "$A" fetch >/dev/null; cmp -s "$K/lock" "$A/Supax.lock" && ok "the lock with two commits is stable" || bad "two commits, lock" "$(diff "$K/lock" "$A/Supax.lock")"
+expect_ok "and --locked accepts it" bash -c "cd '$A' && '$SX' build --locked --offline"
+
+# --- features and optional dependencies ---
+F="$K/feat"; manifest "$F" '[lib]\npath = "src"\n\n[features]\ndefault = ["plain"]\nplain = []\nfast = ["dep:core1"]\nboth = ["plain", "fast"]\n\n[dependencies]\ncore1 = { version = "1", optional = true }\n'
+printf '@@cfg(feature = "fast")\nimport core1.lib;\n\n@@cfg(feature = "fast")\npublic def pick(): int {\n    return v_core1() + 9;\n}\n\n@@cfg(not(feature = "fast"))\npublic def pick(): int {\n    return 3;\n}\n' > "$F/src/lib.sn"
+manifest "$A" '[dependencies]\nfeat = { path = "../feat" }\n'; main "$A" 'import feat.lib;' 'pick()'
+(cd "$A" && "$SX" run >/dev/null 2>&1); code=$?; [[ $code == 3 ]] && ! grep -q core1 "$A/Supax.lock" && ok "a feature that is off leaves its dependency out" || bad "feature off ($code)" "$(on "$A" build)"
+manifest "$A" '[features]\nquick = ["feat/fast"]\n\n[dependencies]\nfeat = { path = "../feat" }\n'
+(cd "$A" && "$SX" run --features quick >/dev/null 2>&1); code=$?; [[ $code == 10 ]] && ok "run --features turns a dependency's feature on" || bad "--features ($code)" "$(on "$A" build --features quick)"
+(cd "$A" && "$SX" run --all-features >/dev/null 2>&1); code=$?; [[ $code == 10 ]] && ok "--all-features turns every feature on" || bad "--all-features ($code)" "$(on "$A" build --all-features)"
+(cd "$A" && "$SX" run >/dev/null 2>&1); code=$?; [[ $code == 3 ]] && ok "and the next build without it is without it" || bad "features and freshness ($code)"
+manifest "$A" '[dependencies]\nfeat = { path = "../feat", features = ["fast"], default-features = false }\n'
+(cd "$A" && "$SX" run >/dev/null 2>&1); code=$?; [[ $code == 10 ]] && ok "features = in a dependency" || bad "features in a dependency ($code)" "$(on "$A" build)"
+expect_fail "an unknown feature is refused, with the ones there are" 'has no feature "slow". Its features: none' bash -c "cd '$A' && SUPAX_LANG=en '$SX' build --features slow"
+manifest "$A" '[dependencies]\nfeat = { path = "../feat", features = ["slow"] }\n'; expect_fail "a dependency's unknown feature too" 'its features: default, plain, fast, both' bash -c "cd '$A' && SUPAX_LANG=en '$SX' fetch"
+manifest "$A" '[features]\nx = ["dep:nope"]\n'; expect_fail "a feature that names no dependency is refused" 'nope' bash -c "cd '$A' && SUPAX_LANG=en '$SX' fetch"
+manifest "$A" ''; on "$A" add core1 --optional --features '' >/dev/null; on "$A" add core1 --optional --no-default-features >/dev/null; grep -q '^core1 = { version = "1.4.0", default-features = false, optional = true }' "$A/Supax.toml" && ok "add --optional and --no-default-features" || bad "add --optional" "$(cat "$A/Supax.toml")"
+main "$A" '' 0; out="$(on "$A" tree)"; [[ "$out" != *core1* ]] && out="$(on "$A" tree --all-features)" && [[ "$out" == *core1* ]] && ok "tree shows optional dependencies when they are on" || bad "tree --all-features" "$out"
+
+# --- declared programs ---
+B="$K/bins"; manifest "$B" '[features]\nextra = []\n\n[[bin]]\nname = "tool"\npath = "tools/tool.sn"\nrequired-features = ["extra"]\n'; main "$B" '' 1
+mkdir -p "$B/tools" "$B/src/bin"; printf 'def main(): int {\n    return 2;\n}\n' > "$B/tools/tool.sn"; printf 'def main(): int {\n    return 3;\n}\n' > "$B/src/bin/side.sn"
+on "$B" build >/dev/null; [[ -x "$B/build/bin/bins" && -x "$B/build/bin/side" && ! -e "$B/build/bin/tool" ]] && ok "a program that needs a feature is left out without it" || bad "required-features" "$(ls "$B/build/bin")"
+expect_fail "and named without it, it is an error" '--features extra' bash -c "cd '$B' && SUPAX_LANG=en '$SX' run --bin tool"
+(cd "$B" && "$SX" run --bin tool --features extra >/dev/null 2>&1); [[ $? == 2 ]] && ok "[[bin]] runs from its own path" || bad "[[bin]]" "$(on "$B" build --bin tool --features extra)"
+sed -i.bak 's/^version.*/&\ndefault-run = "side"/' "$B/Supax.toml"; (cd "$B" && "$SX" run >/dev/null 2>&1); [[ $? == 3 ]] && ok "default-run chooses the program to run" || bad "default-run"
+sed -i.bak 's/^default-run.*/autobins = false/' "$B/Supax.toml"; rm -rf "$B/build"; on "$B" build --features extra >/dev/null; [[ ! -e "$B/build/bin/side" && ! -e "$B/build/bin/bins" && -x "$B/build/bin/tool" ]] && ok "autobins = false builds what is declared" || bad "autobins" "$(ls "$B/build/bin")"
+printf '\n[[bin]]\nname = "gone"\npath = "gone.sn"\n' >> "$B/Supax.toml"; expect_fail "a declared file that does not exist is refused" 'gone.sn' bash -c "cd '$B' && SUPAX_LANG=en '$SX' build"
+
+# --- features across a workspace ---
+Y="$K/fws"; for n in m1 m2; do mkdir -p "$Y/$n/src"; printf 'def main(): int {\n    return 0;\n}\n' > "$Y/$n/src/main.sn"; printf '[package]\nname = "%s"\n' $n > "$Y/$n/Supax.toml"; done
+printf '[workspace]\nmembers = ["m1", "m2"]\n' > "$Y/Supax.toml"; printf '\n[features]\nextra = []\n\n[profile.dev]\nopt-level = 1\n' >> "$Y/m1/Supax.toml"
+out="$(on "$Y" build --workspace --features extra)"; code=$?; [[ $code == 0 ]] && ok "--features with several members reaches those that have it" || bad "features in a workspace ($code)" "$out"
+[[ "$out" == *profile* && "$out" == *warning* ]] && ok "[profile] in a member is named as having no effect" || bad "[profile] in a member" "$out"
+expect_fail "a feature no member has is refused" 'none' bash -c "cd '$Y' && SUPAX_LANG=en '$SX' build --workspace --features none"
+
+# --- profiles ---
+manifest "$A" '[profile.dev]\nopt-level = 1\n\n[profile.small]\ninherits = "release"\nopt-level = 2\nstrip = true\n'; main "$A" '' 0
+out="$(loud "$A" build -v)"; [[ "$out" == *' -O1 '* && "$out" == *'[profile.small].strip'*"has no effect"* ]] && ok "[profile.dev] sets the level, and an unknown key is named" || bad "[profile.dev]" "$out"
+out="$(loud "$A" build -v --profile small)"; [[ "$out" == *' -O2 '* ]] && ok "--profile takes one's own profile" || bad "--profile" "$out"
+out="$(loud "$A" build -v --release)"; [[ "$out" == *' -O3 '* ]] && ok "--release is still -O3" || bad "--release" "$out"
+expect_fail "an unknown profile is refused" 'no profile named "tiny"' bash -c "cd '$A' && SUPAX_LANG=en '$SX' build --profile tiny"
+manifest "$A" '[profile.small]\nopt-level = 2\n'; expect_fail "a profile of one's own needs inherits" 'inherits' bash -c "cd '$A' && SUPAX_LANG=en '$SX' build --profile small"
+
+# --- --jobs and --timings ---
+J="$K/jobs"; manifest "$J" ''; main "$J" '' 0; mkdir -p "$J/src/bin"; for n in 1 2 3 4 5; do printf 'def main(): int {\n    return %s;\n}\n' $n > "$J/src/bin/p$n.sn"; done
+printf '#!/usr/bin/env bash\ncase " $* " in *" -o "*) echo "+" >> "%s/par"; sleep 0.3; "%s" "$@"; code=$?; echo "-" >> "%s/par"; exit $code;; esac\nexec "%s" "$@"\n' "$K" "$SULTANC" "$K" "$SULTANC" > "$K/slowc"; chmod +x "$K/slowc"
+most() { awk '/\+/ { n++; if (n > m) m = n } /-/ { n-- } END { print m }' "$K/par"; }
+: > "$K/par"; out="$(cd "$J" && SULTANC="$K/slowc" "$SX" build -j 3 --timings 2>&1)"; [[ "$(most)" == 3 && -x "$J/build/bin/p5" ]] && ok "--jobs 3 runs three compilers at once" || bad "--jobs 3 ($(most))" "$out"
+[[ -s "$J/build/timings/timing.html" ]] && grep -q 'p3' "$J/build/timings/timing.html" && ok "--timings writes what each compilation took" || bad "--timings"
+rm -rf "$J/build"; : > "$K/par"; out="$(cd "$J" && SULTANC="$K/slowc" "$SX" build --jobs 1 2>&1)"; [[ "$(most)" == 1 ]] && ok "--jobs 1 runs them one after another" || bad "--jobs 1 ($(most))" "$out"
+printf 'def main(): int {\n    return gone();\n}\n' > "$J/src/bin/p3.sn"; out="$(on "$J" build)"; code=$?; [[ $code != 0 && "$out" == *gone* ]] && ok "a failed compilation fails the build" || bad "parallel failure ($code)" "$out"
+expect_fail "--jobs 0 is refused" '--jobs' bash -c "cd '$J' && SUPAX_LANG=en '$SX' build --jobs 0"
+printf 'def main(): int {\n    return 3;\n}\n' > "$J/src/bin/p3.sn"
+
+# --- bench ---
+mkdir -p "$A/benches"; manifest "$A" '[dev-dependencies]\ncore1 = "1"\n'; printf 'import core1.lib;\nimport std.io.println;\n\ndef main(): int {\n    println("measured");\n    return v_core1() - 1;\n}\n' > "$A/benches/speed.sn"
+printf 'def main(): int {\n    return 4;\n}\n' > "$A/benches/bad.sn"
+out="$(loud "$A" bench --bench speed -v)"; code=$?; [[ $code == 0 && "$out" == *' -O3 '* && "$out" == *measured* && -x "$A/build/benches/speed" ]] && ok "bench builds a file in benches/ optimized and runs it" || bad "bench ($code)" "$out"
+out="$(on "$A" bench)"; code=$?; [[ $code == 4 && "$out" == *'"bad" failed'* ]] && ok "bench stops at the first that fails" || bad "bench failure ($code)" "$out"
+expect_ok "bench --no-run only builds" bash -c "cd '$A' && '$SX' bench --no-run"
+
+# --- configuration ---
+D="$K/conf"; manifest "$D" ''; main "$D" '' 0; mkdir -p "$D/.supax" "$D/src/deep"
+printf '[alias]\nr2 = "run --release"\nrr = ["r2"]\nloop1 = "loop2"\nloop2 = "loop1"\nbuild = "check"\n\n[build]\njobs = 2\n\n[term]\nverbose = true\n\n[bild]\njobs = 1\n' > "$D/.supax/config.toml"
+out="$(cd "$D/src/deep" && SUPAX_QUIET= SUPAX_LANG=en "$SX" rr 2>&1)"; code=$?; [[ $code == 0 && "$out" == *' -O3 '* && "$out" == *"[release]"* ]] && ok "an alias runs, found from a directory below" || bad "alias ($code)" "$out"
+[[ "$out" == *'config.toml:14: bild is not a Supax setting'* ]] && ok "an unknown setting is named" || bad "unknown setting" "$out"
+out="$(on "$D" loop1)"; code=$?; [[ $code == 2 && "$out" == *'loop1 -> loop2 -> loop1'* ]] && ok "an alias that leads back to itself is refused" || bad "alias loop" "$out"
+out="$(on "$D" build)"; [[ "$out" == *'the alias "build" is ignored'* && -x "$D/build/bin/conf" ]] && ok "a command wins over an alias" || bad "alias over a command" "$out"
+out="$(on "$D" --config 'alias.v = "version"' v)"; [[ "$out" == *"supax 0."* ]] && ok "--config takes key = value" || bad "--config" "$out"
+printf '[build]\njobs = "x"\n' > "$D/one.toml"; expect_fail "--config takes a file, and it wins" 'build.jobs' bash -c "cd '$D' && SUPAX_LANG=en '$SX' build --config one.toml"
+expect_fail "and the environment wins over the files" 'build.jobs' bash -c "cd '$D' && SUPAX_BUILD_JOBS=none SUPAX_LANG=en '$SX' build"
+out="$(on "$D" help r2)"; [[ "$out" == *'"r2" is an alias: supax run --release'* ]] && ok "help explains an alias" || bad "help alias" "$out"
+printf '[net]\noffline = true\n' > "$D/.supax/config.toml"; expect_fail "net.offline is --offline" '--offline' bash -c "cd '$D' && SUPAX_HOME='$K/empty' SUPAX_LANG=en '$SX' add core1"
+printf '[build\n' > "$D/.supax/config.toml"; out="$(on "$D" build)"; code=$?; [[ $code == 2 && "$out" == *config.toml* ]] && ok "a broken configuration stops the command" || bad "broken configuration ($code)" "$out"
+rm -rf "$D/.supax"
+
+# --- plugins ---
+mkdir -p "$SUPAX_HOME/bin"; printf '#!/bin/sh\necho "plugin: $*"\n[ -x "$SUPAX" ] && echo "back: $("$SUPAX" version)"\nexit 5\n' > "$SUPAX_HOME/bin/supax-hello"; chmod +x "$SUPAX_HOME/bin/supax-hello"
+out="$(on "$D" hello -q --there -- x)"; code=$?; [[ $code == 5 && "$out" == *'plugin: hello -q --there -- x'*'back: supax 0.'* ]] && ok "supax hello runs supax-hello with everything after it" || bad "plugin ($code)" "$out"
+out="$(on "$D" help hello)"; [[ "$out" == *'plugin: hello --help'* ]] && ok "help asks the plugin" || bad "help of a plugin" "$out"
+out="$(on "$D" help)"; [[ "$out" == *'Installed plugins: hello'* ]] && ok "help lists the plugins" || bad "help lists plugins" "$out"
+rm "$SUPAX_HOME/bin/supax-hello"; expect_fail "without it, the command is unknown" 'unknown command "hello"' bash -c "cd '$D' && SUPAX_LANG=en '$SX' hello"
+
+# --- registries ---
+main_index="$SUPAX_INDEX"; mainK="$K"; K="$WORK/second"; mkdir -p "$K/index/packages"; printf 'version = 1\n' > "$K/index/config.toml"; release private1 0.3.0 'core1 = { version = "1", registry-index = "'"$main_index"'" }\n'; release core1 1.9.0 ''; commit_index two; second="file://$K/index"; K="$mainK"
+R="$K/regs"; manifest "$R" ''; main "$R" 'import private1.lib;' 'v_private1() - 1'; mkdir -p "$R/.supax"; printf '[registries.work]\nindex = "%s"\n' "$second" > "$R/.supax/config.toml"
+out="$(on "$R" add private1 --registry work)"; grep -q '^private1 = { version = "0.3.0", registry = "work" }' "$R/Supax.toml" && ok "add --registry takes from another registry" || bad "add --registry" "$out"
+grep -q "registry = \"$second\"" "$R/Supax.lock" && grep -q "registry = \"$main_index\"" "$R/Supax.lock" && ok "Supax.lock says which registry each came from" || bad "registries in the lock" "$(cat "$R/Supax.lock")"
+expect_ok "and a program builds with both" bash -c "cd '$R' && '$SX' run"
+out="$(on "$R" search core --registry work)"; [[ "$out" == 'core1 = "1.9.0"' ]] && ok "search --registry" || bad "search --registry" "$out"
+out="$(on "$R" info core1 --registry work)"; [[ "$out" == *'version: 1.9.0'* ]] && ok "info --registry" || bad "info --registry" "$out"
+expect_fail "an unknown registry is refused, with what to write" '[registries.home]' bash -c "cd '$R' && SUPAX_LANG=en '$SX' add core1 --registry home"
+printf '\n[registry]\ndefault = "work"\n' >> "$R/.supax/config.toml"; out="$(on "$R" search core)"; [[ "$out" == 'core1 = "1.9.0"' ]] && ok "registry.default is what commands use" || bad "registry.default" "$out"
+
+# --- supax vendor and [source] ---
+V="$K/vend"; manifest "$V" "[dependencies]\ncore1 = \"=1.4.0\"\nother = { git = \"file://$K/src/other\" }\n"; main "$V" 'import core1.lib;\nimport other.lib;' 'v_core1() + v_other() - 2'
+out="$(cd "$V" && SUPAX_LANG=en "$SX" vendor 2>/dev/null)"; [[ -f "$V/vendor/core1/Supax.toml" && -f "$V/vendor/other/Supax.toml" && "$out" == *'[source.index]'*'replace-with = "vendored"'*'[source.vendored]'*'directory = "vendor"'* ]] && ok "vendor copies the remote packages and prints the settings" || bad "vendor" "$out $(ls "$V/vendor")"
+cp "$V/Supax.lock" "$K/lock"; mkdir -p "$V/.supax"; printf '%s\n' "$out" > "$V/.supax/config.toml"; mkdir -p "$V/src/deep"
+vend() { (cd "$V" && SUPAX_HOME="$K/empty" SUPAX_INDEX="file://$K/index" SUPAX_LANG=en "$SX" "$@" 2>&1); }
+rm -rf "$K/empty"; out="$(vend run)"; code=$?; [[ $code == 0 && ! -d "$K/empty/db" ]] && ! ls -d "$K"/empty/cache/*/db/*.git >/dev/null 2>&1 && ok "with them a project builds from the directory, without the cache" || bad "build from vendor ($code)" "$out $(find "$K/empty" -maxdepth 4 | head)"
+cmp -s "$K/lock" "$V/Supax.lock" && ok "and Supax.lock is the same" || bad "vendor lock" "$(diff "$K/lock" "$V/Supax.lock")"
+expect_ok "from a directory below too" bash -c "cd '$V/src/deep' && SUPAX_HOME='$K/empty' '$SX' build --locked --offline"
+echo '// changed' >> "$V/vendor/core1/src/lib.sn"; out="$(vend build)"; code=$?; [[ $code == 1 && "$out" == *'changed after supax vendor'*'[patch]'* ]] && ok "a changed vendored file is refused" || bad "vendor tampering ($code)" "$out"
+sed -i 's/=1.4.0/=1.2.0/' "$V/Supax.toml"; out="$(vend build)"; code=$?; [[ $code == 1 && "$out" == *'run supax vendor'* ]] && ok "a dependency that is not in the directory says what to run" || bad "vendor is stale ($code)" "$out"
+mkdir "$V/vendor/mine"; out="$(on "$V" vendor)"; grep -q '^version = "1.2.0"' "$V/vendor/core1/Supax.toml" && [[ -d "$V/vendor/mine" ]] && vend build >/dev/null && ok "vendor again renews it and leaves other directories alone" || bad "vendor again" "$out $(ls "$V/vendor")"
+sed -i '/^other/d' "$V/Supax.toml"; on "$V" vendor --no-delete >/dev/null; [[ -d "$V/vendor/other" ]] && ok "vendor --no-delete keeps what is no longer needed" || bad "vendor --no-delete" "$(ls "$V/vendor")"
+on "$V" vendor >/dev/null; [[ ! -e "$V/vendor/other" && -d "$V/vendor/core1" && -d "$V/vendor/mine" ]] && ok "and without it that is removed" || bad "vendor removes" "$(ls "$V/vendor")"
+manifest "$V" '[dependencies]\na = { path = "../uses/a" }\nb = { path = "../uses/b" }\n'; main "$V" 'import a.lib;\nimport b.lib;' 'u_a() + u_b() - 2'; (cd "$V" && SUPAX_LANG=en "$SX" vendor 2>/dev/null) > "$V/.supax/config.toml"
+[[ -d "$V/vendor/core1" && "$(ls -d "$V"/vendor/core1-* | wc -l)" == 1 ]] && vend run >/dev/null && ok "two versions of one package have a directory each" || bad "vendor two versions" "$(ls "$V/vendor"; vend run)"
+rm -rf "$V/vendor" "$V/.supax"; mkdir -p "$V/.supax" "$V/vendor/core1"; expect_fail "vendor does not overwrite a directory it did not write" 'did not write it' bash -c "cd '$V' && SUPAX_LANG=en '$SX' vendor"
+cp -r "$K/index" "$K/mirror"; mv "$K/index" "$K/index.away"; manifest "$V" '[dependencies]\ncore1 = "1.4"\n'
+printf '[source.index]\nreplace-with = "near"\n\n[source.near]\nregistry = "file://%s"\n' "$K/mirror" > "$V/.supax/config.toml"
+out="$(SUPAX_HOME="$K/empty2" loud "$V" fetch)"; code=$?; [[ $code == 0 && "$out" == *"$K/mirror"* ]] && ok "[source] fetches the index from a mirror" || bad "mirror ($code)" "$out"
+grep -q "mirror" "$V/Supax.lock" && bad "the mirror is in Supax.lock" || ok "and Supax.lock does not mention it"
+printf '[source.index]\nreplace-with = "a"\n\n[source.a]\nreplace-with = "index"\n' > "$V/.supax/config.toml"; expect_fail "replace-with that leads back to itself is refused" 'leads back to itself' bash -c "cd '$V' && SUPAX_HOME='$K/empty3' SUPAX_LANG=en '$SX' update"
+printf '[source.index]\nreplace-with = "gone"\n' > "$V/.supax/config.toml"; expect_fail "replace-with an unknown source is refused" '[source.gone]' bash -c "cd '$V' && SUPAX_HOME='$K/empty3' SUPAX_LANG=en '$SX' update"
+mv "$K/index.away" "$K/index"; rm -rf "$V/.supax"
+
+# --- the cache is cleaned by age ---
+main "$V" 'import core1.lib;' 'v_core1() - 1'; H="$K/ghome"; gc() { (cd "$V" && SUPAX_HOME="$H" SUPAX_LANG=en "$SX" "$@" 2>&1); }
+gc fetch >/dev/null; cacheroot="$(gc cache info | sed -n 's/^cache: //p')"; co="$(ls -d "$cacheroot"/checkouts/*/*/ | head -1)"; co="${co%/}"; dbs="$(ls -d "$cacheroot"/db/*/ | head -1)"; dbs="${dbs%/}"
+[[ -f "$co.used" && -f "$dbs.used" ]] && ok "the cache records when each part was last used" || bad "last use" "$(find "$cacheroot" -maxdepth 3 | head -20)"
+touch -t 200001010000 "$co.used"; out="$(gc cache clean --max-download-age '5 weeks' --dry-run)"; [[ "$out" == *'would remove: repositories 0, checkouts 1'* && -d "$co" ]] && ok "clean --max-download-age --dry-run counts what is older" || bad "clean --dry-run" "$out"
+touch -t 200001010000 "$cacheroot/last-clean.used"; gc build --offline >/dev/null; touch -t 200001010000 "$co.used"; touch -t 200001010000 "$cacheroot/last-clean.used"
+(cd "$K/globs" && printf '[workspace]\nmembers = ["libs/one"]\n' > Supax.toml && SUPAX_HOME="$H" "$SX" fetch --offline >/dev/null 2>&1); [[ -d "$co" ]] && ok "nothing is cleaned with --offline" || bad "offline cleaning"
+(cd "$K/globs" && SUPAX_HOME="$H" SUPAX_CACHE_AUTO_CLEAN_FREQUENCY=never "$SX" fetch >/dev/null 2>&1); [[ -d "$co" ]] && ok "nor with auto-clean-frequency = never" || bad "never"
+(cd "$K/globs" && SUPAX_HOME="$H" "$SX" fetch >/dev/null 2>&1); [[ ! -e "$co" && -d "$dbs" ]] && ok "once a day, checkouts unused for a month are removed" || bad "automatic cleaning" "$(find "$cacheroot" -maxdepth 3 | head -20)"
+expect_ok "and come back when they are needed" bash -c "cd '$V' && SUPAX_HOME='$H' '$SX' build --offline"
+touch -t 200001010000 "$dbs.used"; (cd "$K/globs" && SUPAX_HOME="$H" "$SX" fetch >/dev/null 2>&1); [[ -d "$dbs" ]] && ok "not twice in one day" || bad "cleaned twice"
+out="$(gc cache clean --max-download-age '3 months')"; [[ "$out" == *'removed: repositories 1'* && ! -e "$dbs" ]] && ok "clean --max-download-age removes them at once" || bad "clean by age" "$out"
+expect_fail "a time that is not understood is refused" '2 weeks' bash -c "SUPAX_LANG=en '$SX' cache clean --max-download-age soon"
+out="$(cd "$K/globs" && SUPAX_HOME="$H" SUPAX_CACHE_AUTO_CLEAN_FREQUENCY=soon SUPAX_LANG=en "$SX" fetch 2>&1)"; code=$?; [[ $code == 0 && "$out" == *'warning: the cache was not cleaned'* ]] && ok "a wrong frequency is a warning, not a failure" || bad "wrong frequency ($code)" "$out"
+
+# --- supax publish --index ---
+Q="$K/pub"; manifest "$Q" '[lib]\npath = "src"\n\n[dependencies]\ncore1 = "1"\n'; printf 'import core1.lib;\n\npublic def published(): int {\n    return v_core1();\n}\n' > "$Q/src/lib.sn"; printf 'build/\nSupax.lock\n' > "$Q/.gitignore"
+(cd "$Q" && git_q init -q && git_q add -A && git_q commit -qm one); url="https://packages.example/pub"
+pub() { (cd "$Q" && SUPAX_LANG=en "$SX" publish --index "$K/index" --git "$url" "$@" 2>&1); }
+out="$(pub --dry-run)"; code=$?; [[ $code == 0 && "$out" == *'version = "0.1.0"'*'nothing was written'* && ! -e "$K/index/packages/pu/pub.toml" ]] && [[ -z "$(git -C "$K/index" status --porcelain)" ]] && ok "publish --index --dry-run writes nothing" || bad "publish --dry-run ($code)" "$out"
+out="$(pub)"; code=$?; entry="$(find "$K/index/packages" -name pub.toml)"; [[ $code == 0 && -n "$entry" ]] && head -1 "$entry" | grep -qx 'name = "pub"' && grep -q "^commit = \"$(git -C "$Q" rev-parse HEAD)\"" "$entry" && ok "publish --index writes the entry of a new package" || bad "publish --index ($code)" "$out"
+out="$(pub)"; code=$?; [[ $code == 1 && "$out" == *'already in the index'* ]] && ok "a published version is not written again" || bad "publish twice ($code)" "$out"
+sed -i 's/version = "0.1.0"/version = "0.2.0"/' "$Q/Supax.toml"; printf 'public def published(): int {\n    return gone();\n}\n' > "$Q/src/lib.sn"; (cd "$Q" && git_q commit -qam two)
+out="$(pub)"; code=$?; [[ $code == 1 && "$out" == *gone*'does not work for people who fetch it'* ]] && ! grep -q '0.2.0' "$entry" && ok "a package that does not compile is not published" || bad "publish verification ($code)" "$out"
+[[ -z "$(find "$SUPAX_HOME" -maxdepth 4 -name 'verify-*')" ]] && ok "and the trial leaves nothing behind" || bad "verify directory"
+expect_ok "publish --no-verify skips the trial" bash -c "cd '$Q' && '$SX' publish --index '$K/index' --git '$url' --no-verify"
+[[ "$(grep -c '^\[\[versions\]\]' "$entry")" == 2 && "$(grep -c '^name' "$entry")" == 1 ]] && ok "the next version goes into the same file" || bad "second version" "$(cat "$entry")"
+sed -i 's/version = "0.2.0"/version = "0.3.0"/' "$Q/Supax.toml"; printf 'public def published(): int {\n    return 1;\n}\n' > "$Q/src/lib.sn"; (cd "$Q" && git_q commit -qam three); echo x > "$Q/notes"
+out="$(pub)"; code=$?; [[ $code == 1 && "$out" == *'--allow-dirty'* ]] && ok "uncommitted changes stop publish, and it names --allow-dirty" || bad "publish dirty ($code)" "$out"
+out="$(pub --allow-dirty)"; code=$?; [[ $code == 0 && "$out" == *'are not in it'* ]] && grep -q 0.3.0 "$entry" && ok "--allow-dirty publishes HEAD without them" || bad "--allow-dirty ($code)" "$out"
+echo '# x' >> "$Q/Supax.toml"; expect_fail "but not when Supax.toml is what changed" 'Supax.toml itself' bash -c "cd '$Q' && SUPAX_LANG=en '$SX' publish --index '$K/index' --git '$url' --allow-dirty"
+mkdir -p "$Q/.supax"; printf '[registries.work]\nindex = "%s"\n' "$second" > "$Q/.supax/config.toml"; printf '[package]\nname = "pub"\nversion = "0.4.0"\n\n[lib]\npath = "src"\n\n[dependencies]\nprivate1 = { version = "0.3", registry = "work" }\n' > "$Q/Supax.toml"; (cd "$Q" && git_q add -A && git_q commit -qm four)
+expect_fail "a dependency from a registry named in one's own configuration is refused" 'registry-index' bash -c "cd '$Q' && SUPAX_LANG=en '$SX' publish --index '$K/index' --git '$url'"
+sed -i 's/registry = "work"/registry-index = "file:\/\/x"/' "$Q/Supax.toml"; (cd "$Q" && git_q commit -qam five); git -C "$K/index" remote add origin https://github.com/sultan-language/index
+expect_fail "and any other registry, for the usual index" 'publish the dependency there first' bash -c "cd '$Q' && SUPAX_LANG=en '$SX' publish --index '$K/index' --git '$url'"
+git -C "$K/index" remote remove origin; expect_fail "--index must be a clone of an index" 'supax publish --index <dir>' bash -c "cd '$Q' && SUPAX_LANG=en '$SX' publish --index '$K'"
 
 # --- self uninstall ------------------------------------------------------------------
 # The layout install.sh makes: <dir>/versions/<version>/bin/supax, current -> versions/<version>,

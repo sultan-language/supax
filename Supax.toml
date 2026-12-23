@@ -10,3 +10,11 @@ ar = "سوباكس"
 
 [lib]
 path = "src"
+
+[dependencies]
+crypto = "0.1.2"
+data_encoding = "0.1.2"
+semver = "0.1.2"
+tempfile = "0.1.2"
+toml = "0.1.2"
+walkdir = "0.1.2"

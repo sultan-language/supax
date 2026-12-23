@@ -44,11 +44,7 @@ module number { ar: رقم };           // src/text/text.sn, for text.number
 
 `[imports-alias]` in `Supax.toml` is deprecated. Supax still validates it, but no longer passes it on; when the root package has one, every command prints a warning with the exact `module` line and the file it belongs in. A `supax migrate` that writes those lines is possible later. `tests/run.sh` builds and runs a project that uses root-file spellings, including a dotted one.
 
-Supax's own build uses the checked-in `bootstrap/package-graph.toml` (relative paths):
-
-```sh
-sultanc --package-graph=bootstrap/package-graph.toml src/main.sn -o build/supax
-```
+Supax's own build is no exception: an earlier Supax resolves its packages and writes the graph.
 
 Supax detects the contract by running `sultanc --package-graph` with no value: an older compiler answers `SULTANC-CLI-UNKNOWN-OPTION` (the code is the same in every language), and then Supax falls back to the previous contract below, where the compiler reads `Supax.toml` and git dependencies go through `--dependency-map`.
 
@@ -113,6 +109,32 @@ The checkpoint also adds a compilation cache (`compiler/driver/compile_cache.sn`
 ### `ليكن` replaces `دع` (SultanC `SultanC_main_20261123_final8`)
 
 Since this checkpoint the binding keyword is `ليكن`, and `دع` has no deprecated alias: the compiler rejects it. Supax's Arabic sources and docs were rewritten with the compiler's lexer-based tool, `tools/rename/rename_tokens.py --wave 8` (`دع` → `ليكن`): 1269 keyword tokens; strings, comments and longer identifiers were left alone. The tool skips folders named `build`, so `src/build/*.sn` was passed by file. Supax therefore needs `final8` or newer; on `final2` it stops with `SULTANC-PARSE-SYNTAX` at the first `ليكن`. Apart from the rename, the compiler's command line, package graph and std location are unchanged. The D1 row below keeps `دع`, as it was reported.
+
+### The modules that left the standard library
+
+Nothing in the contract changed. Supax imported six modules that are packages now; it takes them from the index like any project:
+
+| Was | Is |
+|---|---|
+| `المكتبة.تومل.محلل` | `تومل.محلل` (`toml`) |
+| `المكتبة.إصدار.إصدار_دلالي` | `إصدار_دلالي` (`semver`) |
+| `المكتبة.تشفير.شا256` | `تشفير.شا256` (`crypto`) |
+| `المكتبة.ترميز.سداسي` | `ترميز_البيانات.سداسي` (`data_encoding`) |
+| `المكتبة.ملفات.اجتياز` | `تجوال_المجلدات.اجتياز` (`walkdir`) |
+| `المكتبة.ملفات.مؤقت` | `ملفات_مؤقتة.مؤقت` (`tempfile`) |
+
+Creating a path of directories and removing a tree moved to `المكتبة.ملفات.تعديل`, so the sources no longer build with a SultanC from before this change.
+
+### Features, targets, profiles and benchmarks
+
+All on Supax's side; the contract is the same. What Supax now passes:
+
+| Supax | Compiler side |
+|---|---|
+| `[features]` | `--cfg 'feature="<name>"'` for each feature that is on, and `--check-cfg` with every declared name. Both apply to the whole compilation, so a feature on in one package and off in another of the same program is refused by Supax. Features per package need a `cfg` list in each `[[package]]` of the graph |
+| `[target.<condition>.dependencies]` | None: the edges that do not match the target are left out of the graph |
+| `[profile]` | `-O0` to `-O3` from `opt-level`. There are no options for debug information, link-time optimization, stripping or overflow checks, so those keys only give a warning |
+| `examples/`, `benches/` | Normal builds with their own graphs, `examples-graph.toml` and `benches-graph.toml`, written like `test-graph.toml` |
 
 ### SultanC 2026-11-19 (`SultanC_main_20261119_interp1_ci`)
 

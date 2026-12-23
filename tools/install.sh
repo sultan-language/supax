@@ -10,6 +10,9 @@
 #
 # The SultanC checkout must already be built (./build.sh), so that
 # <checkout>/build/sultanc exists. Set SUPAX_HOME to install elsewhere.
+#
+# An earlier Supax builds this one: $SUPAX, else the released one the checkout's
+# build downloaded (<checkout>/build/packages/supax), else the one on PATH.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,6 +33,14 @@ if [[ ! -d "$CHECKOUT/library/std" ]]; then
     exit 1
 fi
 
+EARLIER="${SUPAX:-$CHECKOUT/build/packages/supax}"
+[[ -n "${SUPAX:-}" || -x "$EARLIER" ]] || EARLIER="$(command -v supax || true)"
+if [[ -z "$EARLIER" ]]; then
+    echo "لا يوجد سوباكس سابق يبني هذا؛ عيّن SUPAX" >&2
+    echo "no earlier Supax to build this one with: set SUPAX" >&2
+    exit 1
+fi
+
 mkdir -p "$BIN" "$LIB"
 
 # Replace each file through a temporary name so a running copy is never overwritten in place.
@@ -47,17 +58,8 @@ mv "$LIB/library.tmp.$$" "$LIB/library"
 
 # Build Supax with the installed compiler: this also proves that the installed
 # sultanc finds its standard library on its own.
-mkdir -p "$ROOT/build"
-# A compiler with --package-graph no longer reads Supax.toml: give it Supax's
-# checked-in graph (paths relative to bootstrap/).
-graph_args=()
-probe="$("$BIN/sultanc" --package-graph 2>&1 || true)"
-if [[ "$probe" != *SULTANC-CLI-UNKNOWN-OPTION* ]]; then
-    graph_args=("--package-graph=$ROOT/bootstrap/package-graph.toml")
-fi
-(cd "$ROOT" && env -u SULTANC_STD "$BIN/sultanc" ${graph_args[@]+"${graph_args[@]}"} src/main.sn -o build/supax.install)
-install_file "$ROOT/build/supax.install" "$BIN/supax"
-rm -f "$ROOT/build/supax.install"
+(cd "$ROOT" && env -u SULTANC_STD SULTANC="$BIN/sultanc" SUPAX_HOME="$HOME_DIR" "$EARLIER" build --release --locked)
+install_file "$ROOT/build/bin/supax" "$BIN/supax"
 
 echo "sultanc: $("$BIN/sultanc" --version | head -1)"
 echo "supax:   $("$BIN/supax" --version)"

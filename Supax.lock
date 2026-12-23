@@ -5,3 +5,78 @@ version = 1
 name = "supax"
 version = "0.1.2"
 source = "root"
+dependencies = ["crypto", "data_encoding", "semver", "tempfile", "toml", "walkdir"]
+
+[[package]]
+name = "bigint"
+version = "0.1.2"
+source = "registry"
+registry = "https://github.com/sultan-language/index"
+git = "https://github.com/supax0/bigint.git"
+commit = "36c45d7aaa18fbe97b67020b3ccff30268d6c7ec"
+checksum = "sha256:4183193deaf7ef7f80ad4c9f7aea3c994d3116cf498a96f4a270ee5f4ef693b2"
+
+[[package]]
+name = "crypto"
+version = "0.1.2"
+source = "registry"
+registry = "https://github.com/sultan-language/index"
+git = "https://github.com/supax0/crypto.git"
+commit = "98c34ee0740aa4b14c91273b6aee6ce1ad17f857"
+checksum = "sha256:bf202fe51af658e9eead7a161df974bf067cf5ff9c784b9084cfebfa85cb223a"
+dependencies = ["bigint", "data_encoding"]
+
+[[package]]
+name = "data_encoding"
+version = "0.1.2"
+source = "registry"
+registry = "https://github.com/sultan-language/index"
+git = "https://github.com/supax0/data_encoding.git"
+commit = "d5647df0e66b29d29625e37b01570517606158a5"
+checksum = "sha256:65f228ca3f9170bd8b2858064d51e842957ecd0ae4012c9c1090b42f278ee98e"
+dependencies = ["datetime"]
+
+[[package]]
+name = "datetime"
+version = "0.1.2"
+source = "registry"
+registry = "https://github.com/sultan-language/index"
+git = "https://github.com/supax0/datetime.git"
+commit = "11a3cf659d8f179e7b7b27dce50af495eafc55ea"
+checksum = "sha256:b58bb80ac5104e91a20c2032c3f9dcc1af0860491a1fd152afecfeb0e1ec1617"
+
+[[package]]
+name = "semver"
+version = "0.1.2"
+source = "registry"
+registry = "https://github.com/sultan-language/index"
+git = "https://github.com/supax0/semver.git"
+commit = "f7bc4a7748856ea5b213fef6d76caa501410c850"
+checksum = "sha256:4939bac8528f3ca40e1b3846896a2cf0199a9ed803af405decb003a5493f4882"
+
+[[package]]
+name = "tempfile"
+version = "0.1.2"
+source = "registry"
+registry = "https://github.com/sultan-language/index"
+git = "https://github.com/supax0/tempfile.git"
+commit = "4954d05d19d750be15d5c48f2e2041faf6d15337"
+checksum = "sha256:e995dec6ee7daf5c835fe6da1dcb8c60676c9f162d42c20b6149a9cfef39d6e1"
+
+[[package]]
+name = "toml"
+version = "0.1.2"
+source = "registry"
+registry = "https://github.com/sultan-language/index"
+git = "https://github.com/supax0/toml.git"
+commit = "d4018eb08bca6afc15a71f0a6cdd54b36e85f4ee"
+checksum = "sha256:e4e71f8daf4bfb9dd6402e666a24ada6de9b2dafa6b64086dadae0da30bfdc1d"
+
+[[package]]
+name = "walkdir"
+version = "0.1.2"
+source = "registry"
+registry = "https://github.com/sultan-language/index"
+git = "https://github.com/supax0/walkdir.git"
+commit = "9e36457793637cb8363e5bd8ce3914250c2169a7"
+checksum = "sha256:926947259fc7c4c59a83737155ca509247f9b5b9b7b0f7ff416832883f5a10fa"

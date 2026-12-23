@@ -88,6 +88,8 @@ $ supax run --lang=en
 | **Reproducible builds** | `Supax.lock` pins every commit and checksum; after the first fetch, builds work offline (`--offline`) |
 | **Verified content** | Every package has a SHA-256 checksum checked before each use, and Supax never runs code from a fetched package |
 | **Workspaces** | Several packages in one repository, one lock, one `build/` |
+| **Features and targets** | Optional dependencies, features chosen at build time, and dependencies for one platform only |
+| **Yours to adjust** | Settings, aliases, other registries and mirrors in `.supax/config.toml`; plugins as `supax-<name>` programs |
 | **Tests** | `supax test` runs the `@@test` functions in the library, the programs and `tests/`; `tests/` files get their own `[dev-dependencies]` |
 | **Arabic names** | Packages, programs and modules can have Arabic names, with protection against look-alike names and hidden characters |
 
@@ -96,13 +98,16 @@ $ supax run --lang=en
 | Command | What it does |
 |---|---|
 | `supax new <name>` | A new project |
+| `supax search [word]` | Search the index, or list every package in it |
 | `supax add <name>` | Add a dependency from the index, or with `--git` or `--path` |
 | `supax build` / `run` / `test` | Build, run, test |
+| `supax bench` | Build the files in `benches/` optimized, and run them |
 | `supax fmt` | Format the sources (`--check` for CI) |
 | `supax install` / `uninstall` | Install a package's programs into `~/.supax/bin`, or remove them |
 | `supax update` | Move dependencies to the newest compatible versions |
 | `supax tree` | The dependency tree |
-| `supax package` | Prepare a release for the index |
+| `supax vendor` | Copy the remote packages into the project, to build without a network |
+| `supax publish` | Check a release and write its entry into a clone of the index |
 
 Every command also has an Arabic name (`supax ابن`, `supax شغل`, …). The full list, with every option, is in the [guide](guide.md).
 
@@ -117,16 +122,11 @@ Every command also has an Arabic name (`supax ابن`, `supax شغل`, …). The
 ## Contributing
 
 ```sh
-# first build
-sultanc --package-graph=bootstrap/package-graph.toml src/main.sn -o build/bin/supax
-
-# from then on, Supax builds itself
-build/bin/supax build
-
-SULTANC=sultanc bash tests/run.sh
+supax build --release
+bash tests/run.sh
 ```
 
-Supax needs `git` and SultanC from 2026-11-30 (`SultanC3`) or newer: its sources use the new syntax (`struct`, `enum`, `فشل`, `@@derive`).
+Supax needs `git` and a SultanC whose standard library no longer has the modules that became packages (`std.toml`, `std.version` and the rest), or a newer one. An earlier Supax builds this one like any project: the one of an installed SultanC, or of a built SultanC checkout (`build/packages/supax`).
 
 <br>
 

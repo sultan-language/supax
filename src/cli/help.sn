@@ -1,8 +1,11 @@
-// نص المساعدة والإصدار. تُكتب القوائم من المواصفات في spec.sn.
+// نص المساعدة والإصدار. تكتب القوائم من المواصفات في spec.sn.
 استورد المكتبة.نصوص.من_بايتات;
+استورد المكتبة.نصوص.تحويل;
 استورد سوباكس.support.text;
 استورد سوباكس.support.messages;
 استورد سوباكس.cli.spec;
+استورد سوباكس.cli.plugins;
+استورد سوباكس.support.config;
 
 عام عرف الإصدار(): نص { أرجع «0.1.2»; }
 
@@ -41,12 +44,24 @@
     ليكن العامة: متجه مواصفة_خيار = خيارات_عامة();
     ف := 0;
     طالما (ف < (الطول(العامة) مثل طبيعي)) { ألحق(الأجزاء، سطر_خيار(&العامة[ف])); ف := ف + 1; }
+    ليكن الإضافات: متجه نص = أسماء_الإضافات();
+    إذا ((الطول(الإضافات) مثل طبيعي) > 0) {
+        ألحق(الأجزاء، ضم([سطر_جديد()، رسالة(«الإضافات المثبتة: »، «Installed plugins: »)، صل_النصوص(&الإضافات، &«, »)، سطر_جديد()]));
+    };
+    طابق أسماء_الإعدادات(«alias») مع
+    | نتيجة.فشل(_) -> { }
+    | نتيجة.نجح(المستعارة) -> {
+        إذا ((الطول(المستعارة) مثل طبيعي) > 0) {
+            ألحق(الأجزاء، ضم([سطر_جديد()، رسالة(«الأسماء المستعارة: »، «Aliases: »)، صل_النصوص(&المستعارة، &«, »)، سطر_جديد()]));
+        };
+    };
     ألحق(الأجزاء، ضم([
         سطر_جديد()، رسالة(«البيئة:»، «Environment:»)، سطر_جديد()،
         رسالة(«  SUPAX_HOME  بيت سوباكس: الأدوات والمخبأ (الافتراضي ~/.supax)»، «  SUPAX_HOME  Supax home: tools and cache (default ~/.supax)»)، سطر_جديد()،
         رسالة(«  SULTANC     مسار المترجم (الافتراضي: بجانب supax، ثم ~/.supax/bin، ثم PATH)»، «  SULTANC     compiler path (default: next to supax, then ~/.supax/bin, then PATH)»)، سطر_جديد()،
         رسالة(«  SUPAX_LANG  لغة الرسائل: ar أو en»، «  SUPAX_LANG  message language: ar or en»)، سطر_جديد()،
-        رسالة(«  SUPAX_INDEX رابط فهرس الحزم (الافتراضي https://github.com/sultan-language/index)»، «  SUPAX_INDEX package index URL (default https://github.com/sultan-language/index)»)، سطر_جديد()
+        رسالة(«  SUPAX_INDEX رابط فهرس الحزم (الافتراضي https://github.com/sultan-language/index)»، «  SUPAX_INDEX package index URL (default https://github.com/sultan-language/index)»)، سطر_جديد()،
+        رسالة(«الإعدادات: .supax/config.toml في المشروع أو فوقه، ثم config.toml في SUPAX_HOME»، «Settings: .supax/config.toml in the project or above it, then config.toml in SUPAX_HOME»)، سطر_جديد()
     ]));
     أرجع ضم(الأجزاء);
 }

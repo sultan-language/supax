@@ -17,19 +17,52 @@ log  = { path = "../log" }
 
 | Field | Meaning |
 |---|---|
-| `version` | A version requirement, resolved through the package index. Exactly one of `version`, `path` or `git` |
-| `path` | A local package, relative to this manifest |
+| `version` | A version requirement, resolved through the package index. Beside `path` or `git`: the version the package there must have, and what is used once this package is in the index |
+| `path` | A local package, relative to this manifest. Not together with `git` |
 | `git` | `https://`, `http://`, `ssh://`, `file://` or `user@host:path` |
 | `tag`, `branch`, `rev` | At most one. With none, the remote's default branch is used. `rev` is 7–64 hex characters. |
+| `package` | The package's name at its source, when the key is another name for it |
+| `features`, `default-features` | Features to turn on in the package; `default-features = false` leaves its `default` feature off unless something else asks for it |
+| `optional` | `true`: used only when a feature turns it on. Not in `[dev-dependencies]` |
+| `registry`, `registry-index` | With `version`: another registry, by its name in the configuration or by its URL |
+| `workspace` | `true`: the entry of this name in `[workspace.dependencies]` at the workspace root. Beside it only `optional`, `features` and `default-features` |
 
 Rules:
 
 - The dependency key must equal the package's `[package].name` or one of its `[package.names]` spellings. This applies to git dependencies.
 - Every dependency must declare `[lib]`.
-- One commit per repository in the whole graph. Two requests that reach different commits are a conflict.
+- Two git dependencies that reach different commits of one repository are two packages, each used by the one that asked for it. One package cannot depend on both under names that import the same package.
+- `[target.<condition>.dependencies]` and `[target.<condition>.dev-dependencies]` take the same entries, for matching targets; see the [guide](guide.md#for-some-targets-only).
 - `[dev-dependencies]` takes the same entries and rules. Its packages are for `tests/` only; see the [guide](guide.md#dev-dependencies).
 - `[package].build` is refused, because Supax never runs package code.
 - One version per compatible range of an index package (`1.x`, `0.3.x`, `0.0.4`), as in Cargo: `1.x` for one importer and `2.x` for another live side by side. Two requirements in the same range with no common version are a conflict.
+
+### `[patch]`
+
+`[patch.index]`, `[patch."<index URL>"]` or `[patch."<git URL>"]`, only in the root manifest. Each entry is written like a dependency and replaces the package of that name from that source in the whole graph; see the [guide](guide.md#replacing-a-dependency-patch). An entry for the index needs `path` or `git`. A patch cannot come from the source it replaces.
+
+### `[workspace]`
+
+| Key | Meaning |
+|---|---|
+| `members` | Paths of the members, relative to the root; `x/*` is every folder under `x` with a `Supax.toml`. `?`, `[a-z]`, `[!a-z]` and `**` (any number of folders) work too |
+| `exclude` | Folders that are not members |
+| `default-members` | Some of `members`: what a command at the root acts on |
+| `package` | Values the members can take with `<field>.workspace = true`: `version`, `authors`, `description`, `homepage`, `repository`, `license`, `readme`, `sultanc-version` |
+| `dependencies` | Dependencies the members can take with `<name>.workspace = true`. A `path` is relative to the root |
+
+A root without `[package]` holds only `[workspace]`, `[patch]` and `[profile]`.
+
+### `[features]`, `[profile]`, `[[bin]]`
+
+| Table | Keys |
+|---|---|
+| `[features]` | `<name> = [...]`: other features, `dep:<dependency>`, `<dependency>/<feature>`, `<dependency>?/<feature>` ([guide](guide.md#features-and-optional-dependencies)) |
+| `[profile.<name>]` | `opt-level` (0 to 3) and `inherits`; only at the root ([guide](guide.md#profiles)) |
+| `[[bin]]`, `[[example]]`, `[[test]]`, `[[bench]]` | `name`, `path`, `required-features` ([guide](guide.md#declared-programs)) |
+| `[package]` | `default-run`, and `autobins`, `autoexamples`, `autotests`, `autobenches` = `false` |
+
+`[lints]` is refused: the compiler has no lint levels to set.
 
 ### Version requirements
 
@@ -93,7 +126,16 @@ Supax checks the fetched content against `checksum`, and the `version` in that c
 
 ### Adding a version
 
-`supax package` (run in the package's repository) prints the file path and the `[[versions]]` entry for `HEAD`, with the checksum computed exactly as a fetch computes it. Push the commit, then add the entry to that file in the index repository. `supax publish` runs the same checks and prints these steps; it uploads nothing until the package registry website exists, and will be reworked then.
+`supax package` (run in the package's repository) prints the file path and the `[[versions]]` entry for `HEAD`, with the checksum computed exactly as a fetch computes it. Push the commit, then add the entry to that file in the index repository.
+
+`supax publish --index <dir>` does the same and writes the entry into a local clone of the index, in a new file or at the end of the package's file. Then commit it and open a pull request. Before writing, it:
+
+- compiles a small project that depends on the release at that commit and imports it, as someone who fetches it would (`--no-verify` skips this);
+- refuses a version that is already in the index, and a file that belongs to another package;
+- refuses a dependency with `registry = "<name>"`, and, for the usual index, any dependency from another registry;
+- warns if no remote branch it knows has the commit.
+
+`--dry-run` does everything but write. `--allow-dirty` publishes `HEAD` when the folder has uncommitted changes; they are not in the release. Without `--index` the steps are printed. Nothing is uploaded until the package registry website exists.
 
 ### Yanking a version
 
@@ -136,7 +178,17 @@ path = "../log"
 | `commit` | The full commit the reference resolved to |
 | `checksum` | The content checksum of that commit's files (below) |
 | `subdirectory` | Set for a path package inside a git repository |
-| `dependencies` | Package names; `"name version"` when the graph has two versions of that package |
+| `dependencies` | Package names; `"name version"` when the graph has two versions of that package. A renamed dependency is here under the package's own name |
+
+```toml
+[[patch.unused]]
+name = "mathx"
+version = "3.0.0"
+source = "path"
+path = "../mathx"
+```
+
+`[[patch.unused]]` holds, after the packages, each `[patch]` entry no requirement accepts. A package that comes from `[patch]` is an ordinary entry with the source of the patch.
 
 In a workspace there is one `Supax.lock`, at the workspace root, and every member is a `source = "root"` entry.
 
@@ -161,8 +213,37 @@ Under `$SUPAX_HOME/git` (default `~/.supax/git`):
 | `db/<h16>` | A bare repository per git URL identity |
 | `checkouts/<h16>/<commit>` | A checkout. Its files are read-only. |
 | `checkouts/<h16>/<commit>.sha256` | The checksum of that checkout, verified before every use |
+| `*.used`, `last-clean.used` | Empty files: their time is when that repository or checkout was last used, and when the cache was last cleaned |
 
 `<h16>` is the first 16 hex characters of the SHA-256 of the URL identity. The identity is the URL with scheme and host lower-cased and a trailing `/` or `.git` removed.
+
+## `vendor/supax-vendor.toml`
+
+Written by `supax vendor`: for each folder beside it, where its content comes from. The build compares the folder with `checksum`, and that with `Supax.lock`.
+
+```toml
+version = 1
+
+[[package]]
+directory = "mathx"
+git = "https://github.com/someone/mathx"
+commit = "d5921a779bc910a23dad23714369f718edbb2540"
+checksum = "sha256:ecfbacdd291dd749cdbd798543f204e8293c87bcfda58621aa22c78d1755d5f5"
+```
+
+## `.supax/config.toml`
+
+| Key | Value |
+|---|---|
+| `alias.<name>` | A command line: a string, or an array of strings |
+| `build.jobs`, `build.target` | The defaults of `--jobs` and `--target` |
+| `net.offline` | `true`: as `--offline` |
+| `term.quiet`, `term.verbose`, `term.color` | As `--quiet`, `--verbose` and `--color` |
+| `cache.auto-clean-frequency` | `"never"`, `"always"`, or a time such as `"1 day"` |
+| `registry.default`, `registries.<name>.index` | [Registries](guide.md#registries) |
+| `source.<name>.replace-with`, `.registry`, `.git`, `.directory` | [Vendoring and mirrors](guide.md#vendoring-and-mirrors). `source.index` is the usual index |
+
+See [Configuration](guide.md#configuration) for where these files are and which wins.
 
 ## Package graph
 

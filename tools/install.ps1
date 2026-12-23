@@ -8,7 +8,9 @@
 #   powershell -ExecutionPolicy Bypass -File tools\install.ps1 [-Checkout ..\sultanc] [-NoModifyPath]
 #
 # The SultanC checkout must already be built, so that <checkout>\build\sultanc.exe
-# exists. Set SUPAX_HOME to install elsewhere. Adds .supax\bin to the user PATH
+# exists. Set SUPAX_HOME to install elsewhere. An earlier Supax builds this one:
+# $env:SUPAX, else the released one the checkout's build downloaded
+# (<checkout>\build\packages\supax.exe), else the one on PATH. Adds .supax\bin to the user PATH
 # (and to the current window) unless -NoModifyPath is given.
 param(
     [string]$Checkout = "",
@@ -32,6 +34,13 @@ if (-not (Test-Path (Join-Path $Checkout "library\std"))) {
     Write-Error "not found: $Checkout\library\std"
 }
 
+$Earlier = if ($env:SUPAX) { $env:SUPAX } else { Join-Path $Checkout "build\packages\supax.exe" }
+if (-not $env:SUPAX -and -not (Test-Path $Earlier)) {
+    $Found = Get-Command supax -ErrorAction SilentlyContinue
+    if (-not $Found) { Write-Error "لا يوجد سوباكس سابق يبني هذا؛ عيّن SUPAX / no earlier Supax to build this one with: set SUPAX" }
+    $Earlier = $Found.Source
+}
+
 New-Item -ItemType Directory -Force -Path $Bin, $Lib | Out-Null
 
 # Replace each file through a temporary name; a running copy is renamed aside first.
@@ -53,26 +62,19 @@ Copy-Item -Recurse (Join-Path $Checkout "library") $NewLib
 Remove-Item -Recurse -Force (Join-Path $Lib "library") -ErrorAction SilentlyContinue
 Move-Item $NewLib (Join-Path $Lib "library")
 
-# Build Supax with the installed compiler. A compiler with --package-graph no
-# longer reads Supax.toml: give it Supax's checked-in graph.
+# Build Supax with the installed compiler.
 $Sultanc = Join-Path $Bin "sultanc.exe"
 $Env:SULTANC_STD = $null
-$probe = & $Sultanc --package-graph 2>&1 | Out-String
-$GraphArgs = @()
-if ($probe -notmatch "SULTANC-CLI-UNKNOWN-OPTION") {
-    $GraphArgs = @("--package-graph=$(Join-Path $Root 'bootstrap\package-graph.toml')")
-}
-New-Item -ItemType Directory -Force -Path (Join-Path $Root "build") | Out-Null
-$Built = Join-Path $Root "build\supax.install.exe"
+$Env:SULTANC = $Sultanc
+$Env:SUPAX_HOME = $HomeDir
 Push-Location $Root
 try {
-    & $Sultanc @GraphArgs "src\main.sn" -o $Built
+    & $Earlier build --release --locked
     if ($LASTEXITCODE -ne 0) { Write-Error "building supax failed" }
 } finally {
     Pop-Location
 }
-Install-File $Built (Join-Path $Bin "supax.exe")
-Remove-Item -Force $Built -ErrorAction SilentlyContinue
+Install-File (Join-Path $Root "build\bin\supax.exe") (Join-Path $Bin "supax.exe")
 
 Write-Output "sultanc: $((& $Sultanc --version | Select-Object -First 1))"
 Write-Output "supax:   $(& (Join-Path $Bin 'supax.exe') --version)"
