@@ -192,6 +192,20 @@ name = "collapp"
 x = { path = "../x" }
 y = { path = "../y" }'
 expect_fail "spellings equal after identity folding collide" "تصادم أسماء" bash -c "cd '$WORK/coll/app' && '$SX' fetch"
+# The standard library's own packages: std is one of them, so none has it implicitly.
+repo table "[package]
+name = \"table\"
+
+[lib]
+path = \"src\""
+mkdir -p "$WORK/library/std/src" "$WORK/library/core/src" "$WORK/library/sysroot/src"
+printf '[workspace]\nmembers = ["std", "core", "sysroot"]\n' > "$WORK/library/Supax.toml"
+printf '[package]\nname = "core"\n\n[package.names]\nar = "الأساس"\n\n[lib]\npath = "src"\n' > "$WORK/library/core/Supax.toml"
+printf '[package]\nname = "std"\n\n[package.names]\nar = "المكتبة"\n\n[lib]\npath = "src"\n\n[dependencies]\ncore = { path = "../core" }\ntable = { git = "%s", tag = "v1" }\n' "$(url table)" > "$WORK/library/std/Supax.toml"
+printf '[package]\nname = "sysroot"\n\n[lib]\npath = "src"\n\n[dependencies]\nstd = { path = "../std" }\n' > "$WORK/library/sysroot/Supax.toml"
+expect_ok "a workspace that holds std itself resolves" bash -c "cd '$WORK/library' && '$SX' metadata --relative --package=sysroot --output=package-graph.toml"
+grep -A2 'from = "table"' "$WORK/library/package-graph.toml" | grep -q 'to = "core"' && ok "a fetched package of the library sees core" || bad "implicit core" "$(cat "$WORK/library/package-graph.toml" 2>&1)"
+grep -q 'spellings = .*"المكتبة"' "$WORK/library/package-graph.toml" && ok "its graph names std with its spellings" || bad "std graph" "$(cat "$WORK/library/package-graph.toml" 2>&1)"
 project "$WORK/badname" "[package]
 name = \"badname\"
 
@@ -851,6 +865,41 @@ cp "$D/toml.bak" "$D/mylib/Supax.toml"
 expect_fail "remove without --dev looks only in [dependencies]" 'no dependency named "helper" in [dependencies]' \
     bash -c "cd '$D/mylib' && SUPAX_LANG=en '$SX' remove helper"
 expect_ok "remove --dev removes a dev-dependency" bash -c "cd '$D/mylib' && '$SX' remove helper --dev && ! grep -q '^helper' Supax.toml"
+
+# --- every module of a library, not only its root file -------------------------------
+# The root file has `module` lines and imports nothing. `other` belongs to another system:
+# only a conditional import reaches it, written with its Arabic spelling.
+H="$WORK/whole"; mkdir -p "$H/src/parts"
+printf '[package]\nname = "whole"\nversion = "0.1.0"\n\n[package.names]\nar = "كاملة"\n\n[lib]\npath = "src/whole.sn"\n' > "$H/Supax.toml"
+printf 'module wrong { ar: خاطئة };\nmodule unused { ar: زائدة };\nmodule choice { ar: اختيار };\nmodule other { ar: أخرى };\n' > "$H/src/whole.sn"
+printf 'import "parts/part.sn";\n\npublic def wrong(): int { return "text"; }\npublic def four(): int { return part() * 2; }\n' > "$H/src/wrong.sn"
+printf '// import whole.wrong;\nimport std.text.number;\n\npublic def two(): int { return 2; }\n' > "$H/src/unused.sn"
+printf '@@تكوين(target_os = "windows")\nاستورد كاملة.أخرى;\nimport whole.unused;\n\npublic def five(): int { return two() + 3; }\n' > "$H/src/choice.sn"
+printf 'public def part(): int { return 2; }\npublic def broken(): int { return "part"; }\n' > "$H/src/parts/part.sn"
+printf 'public def other(): int { return "other"; }\n' > "$H/src/other.sn"
+out="$(cd "$H" && SUPAX_LANG=en "$SX" check 2>&1)"; code=$?
+[[ $code == 1 && "$out" == *"src/wrong.sn:3:"* && "$out" == *"src/parts/part.sn:2:"* ]] && ok "check reports the errors of every module of a library" || bad "check library errors ($code)" "$out"
+[[ "$out" != *"src/other.sn"* ]] && ok "but not a module of another system" || bad "check library, another system" "$out"
+out="$(cd "$H" && SUPAX_LANG=en "$SX" check --target x86_64-windows-msvc 2>&1)"; [[ "$out" == *"src/other.sn:1:"* ]] && ok "which --target for that system checks" || bad "check library --target" "$out"
+out="$(cd "$H" && SUPAX_LANG=en "$SX" build 2>&1)"; code=$?; [[ $code == 1 && "$out" == *"src/wrong.sn:3:"* ]] && ok "build of a library checks them too" || bad "build library ($code)" "$out"
+printf 'def main(): int { return 0; }\n' > "$H/src/main.sn"
+out="$(cd "$H" && SUPAX_LANG=en "$SX" check 2>&1)"; code=$?; [[ $code == 1 && "$out" == *"src/wrong.sn:3:"* ]] && ok "and check does with a program beside it" || bad "check library and program ($code)" "$out"
+# A program left out for want of its features does not check what it imports: the library does.
+cp "$H/Supax.toml" "$H/plain.toml"; printf '\n[features]\nextra = []\n\n[[bin]]\nname = "whole"\npath = "src/main.sn"\nrequired-features = ["extra"]\n' >> "$H/Supax.toml"
+printf 'import whole.wrong;\n\ndef main(): int { return four(); }\n' > "$H/src/main.sn"
+out="$(cd "$H" && SUPAX_LANG=en "$SX" check 2>&1)"; code=$?; [[ $code == 1 && "$out" == *"src/wrong.sn:3:"* ]] && ok "also when that program needs a feature that is off" || bad "check library, program left out ($code)" "$out"
+mv "$H/plain.toml" "$H/Supax.toml"
+rm "$H/src/main.sn"; printf 'import "parts/part.sn";\n\npublic def four(): int { return part() * 2; }\n' > "$H/src/wrong.sn"; printf 'public def part(): int { return 2; }\n' > "$H/src/parts/part.sn"
+out="$(cd "$H" && SUPAX_LANG=en "$SX" check 2>&1)"; code=$?
+[[ $code == 0 && "$out" == *"unused import"*"src/unused.sn:2:"* ]] && ok "and its warnings when there is no error" || bad "check library warnings ($code)" "$out"
+if (cd "$WORK/tprobe" && "$SULTANC" test --list p.sn >/dev/null 2>&1); then
+    printf 'import std.debug.assert;\n\npublic def two(): int { return 2; }\n\n@@test\ndef two_is_two(): unit { assert(two() == 2); }\n' > "$H/src/unused.sn"
+    printf 'import whole.unused;\nimport std.debug.assert;\n\npublic def six(): int { return two() * 3; }\n\n@@test\ndef six_is_six(): unit { assert(six() == 6); }\n' > "$H/src/second.sn"
+    out="$(cd "$H" && SUPAX_LANG=en "$SX" test 2>&1)"; code=$?
+    [[ $code == 0 && "$(grep -c 'PASS two_is_two' <<< "$out")" == 1 && "$(grep -c 'PASS six_is_six' <<< "$out")" == 1 ]] && ok "test runs the tests of every module once" || bad "test library modules ($code)" "$out"
+else
+    ok "test runs the tests of every module once (skipped: no sultanc test)"
+fi
 
 # --- program file names per target, and running another target's program -------------
 G="$WORK/tnames"; mkdir -p "$G"; (cd "$G" && SUPAX_LANG=en "$SX" new app >/dev/null 2>&1)
@@ -1671,6 +1720,8 @@ out="$(pub)"; code=$?; entry="$(find "$K/index/packages" -name pub.toml)"; [[ $c
 out="$(pub)"; code=$?; [[ $code == 1 && "$out" == *'already in the index'* ]] && ok "a published version is not written again" || bad "publish twice ($code)" "$out"
 sed -i 's/version = "0.1.0"/version = "0.2.0"/' "$Q/Supax.toml"; printf 'public def published(): int {\n    return gone();\n}\n' > "$Q/src/lib.sn"; (cd "$Q" && git_q commit -qam two)
 out="$(pub)"; code=$?; [[ $code == 1 && "$out" == *gone*'does not work for people who fetch it'* ]] && ! grep -q '0.2.0' "$entry" && ok "a package that does not compile is not published" || bad "publish verification ($code)" "$out"
+printf 'module lib { ar: مكتبة };\n' > "$Q/src/pub.sn"; (cd "$Q" && git_q add -A && git_q commit -qm root)
+out="$(pub)"; code=$?; [[ $code == 1 && "$out" == *gone*'does not work for people who fetch it'* ]] && ok "nor one whose root file does not import the module that is wrong" || bad "publish verification, root file ($code)" "$out"
 [[ -z "$(find "$SUPAX_HOME" -maxdepth 4 -name 'verify-*')" ]] && ok "and the trial leaves nothing behind" || bad "verify directory"
 expect_ok "publish --no-verify skips the trial" bash -c "cd '$Q' && '$SX' publish --index '$K/index' --git '$url' --no-verify"
 [[ "$(grep -c '^\[\[versions\]\]' "$entry")" == 2 && "$(grep -c '^name' "$entry")" == 1 ]] && ok "the next version goes into the same file" || bad "second version" "$(cat "$entry")"

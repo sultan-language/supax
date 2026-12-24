@@ -20,7 +20,7 @@ The full reference: every command and option, dependencies, programs, workspaces
 | `supax metadata [--output=<file>] [--relative]` | `supax بيانات` | Write the package graph the compiler reads |
 | `supax verify` | `supax تحقق` | Check the cache against `Supax.lock`, offline |
 | `supax vendor [<dir>] [--no-delete]` | `supax اجمع` | Copy the remote packages into the project, to build without a network ([Vendoring and mirrors](#vendoring-and-mirrors)) |
-| `supax check` | `supax افحص` | Check the project with the compiler |
+| `supax check` | `supax افحص` | Check the programs and every module of the library with the compiler ([below](#libraries)) |
 | `supax build` | `supax ابن` | Build the project into `build/bin/` |
 | `supax run [--bin <name> \| --example <name>] [-- args]` | `supax شغل` | Build the project, then run one program |
 | `supax test [text]` | `supax اختبر` | Run the tests (`@@test` functions) through `sultanc test`: the lib, each program, each example, then each `tests/*.sn`. `text` keeps only tests whose name contains it |
@@ -385,10 +385,19 @@ Two Supax processes do not build in one `build/` at the same time: the second pr
 | File | Contents |
 |---|---|
 | `Supax.toml` | `[lib] path = "src"` |
-| `src/<name>.sn` | The root file. It imports the library's modules, so `supax test` finds their tests |
+| `src/<name>.sn` | The root file, which imports `<name>.lib` |
 | `src/lib.sn` | A public function and a test for it |
 
 Another package imports it as `<name>.lib`.
+
+`supax check` and `supax build` check every module of the library, whether or not the root file imports it. One `sultanc check` does it, given each module that no other module imports. A module for one system is left out on the others when the import that reaches it has a `@@cfg`:
+
+```sultan
+@@cfg(target_os = "windows")
+import <name>.windows;
+```
+
+A module that nothing imports is checked for every target. A module that only a program imports is checked with that program.
 
 ## Formatting
 
@@ -513,12 +522,12 @@ A test is a function marked `@@test` (`@@اختبار`), with no parameters, ret
 
 | Target | File | Select with |
 |---|---|---|
-| lib | the library's root file: `[lib] path` if it is a file, else `<source root>/<package name>.sn` | `--lib` |
+| lib | the library's root file (`[lib] path` if it is a file, else `<source root>/<package name>.sn`), then each module that no other module imports, when it leads to tests not run yet | `--lib` |
 | bin | `src/main.sn` and each `src/bin/<name>.sn` | `--bin <name>` |
 | example | each `examples/<name>.sn`: built, and its tests run only when it is chosen | `--example <name>` |
 | test | each `tests/<name>.sn`, a separate program that imports the library by its name, and can also import the package's `[dependencies]` and `[dev-dependencies]` | `--test <name>` |
 
-The compiler finds tests in the file and everything it imports, so a library's root file should import its modules. In a package with `[lib]`, a program runs only the tests in its own file, so the library's tests run once. A failing target stops the run and prints the option that reruns it; `--no-fail-fast` runs every target first. `--list` lists the tests without running them, and anything after `--` goes to `sultanc test` as it is.
+The compiler finds tests in the file and everything it imports, so the tests of every module of a library run. In a package with `[lib]`, a program runs only the tests in its own file, so the library's tests run once. A failing target stops the run and prints the option that reruns it; `--no-fail-fast` runs every target first. `--list` lists the tests without running them, and anything after `--` goes to `sultanc test` as it is.
 
 ## Cache
 

@@ -29,7 +29,7 @@ Decisions Supax made where the request left a detail open. Tell the Supax owner 
 | `spellings` | `[package.names]` only. The `name` field and each edge's `name` (the dependency key) are separate. |
 | Relative paths (`--relative`) | Relative to the folder holding the graph file |
 | Order | Root package first, then by name and source; edges by `from` then `name` |
-| std | Never listed |
+| std | Never listed. A graph that holds a package named `std` is the standard library's own: its packages get no implicit `std`, each sees only what it depends on, and one fetched from a repository also sees `core` and `alloc` |
 
 Supax checks identifiers with the compiler's character rules (`identifiers.sn`) but not the reserved-word list; the compiler rejects a reserved word when it reads the graph (`كلمة_محجوزة_في_رسم_حزم`), at the field's line.
 
@@ -143,6 +143,7 @@ Nothing in the contract changed: the package graph, `sultanc test` and its optio
 | Change | Compiler side |
 |---|---|
 | `[dev-dependencies]` | None. They are resolved and locked like other dependencies; their edges are left out of `package-graph.toml` and written only to the graphs `supax test` passes: `test-graph.toml` (a package with `[lib]`; the `tests` package also gets an edge to each of the root's dependencies) and `dev-graph.toml` (a package without `[lib]`). Programs and the library are tested with the build graph, so a file in `src/` cannot import a dev-dependency |
+| `supax check` of a library | `sultanc check` with several sources: it is given each module that no other module of the package imports (`src/build/library_modules.sn`), in one run. A compiler that takes one source refuses with `SULTANC-CLI-MULTIPLE-PRIMARY-SOURCES` |
 | `supax new --lib` | None |
 | `<name>.wasm` for WebAssembly targets | None: Supax passes the name with `-o` |
 | `supax fmt [--check]` | `sultanc fmt [--check] <paths>`: `src/`, `tests/`, a root `main.sn`, the `[lib]` folder if outside `src/`. Status 1 from `--check` is passed on |
@@ -165,7 +166,7 @@ The compiler now names the missing module in `SULTANC-MODULE-NOT-FOUND`, for exa
 
 ### `supax test` on SultanC `3b441bc`
 
-Supax runs `sultanc test --lang=<ar|en> --package-graph=<graph> [--filter=<text>] [--list] [--target …] [--release] <file>` once per target: the library's root file, each program, and each `tests/*.sn`. For a package with `[lib]`, `tests/` is outside the library's `source_root`, so Supax writes `build/supax/test-graph.toml`: the same graph with an extra root package (`id = "<root> tests"`, `source_root = <project>/tests`, `name = "tests"`) and an edge from it to the library under the package's name. Status 1 from the compiler is a failed test; 2 and above stop Supax with that status. `tests/run.sh` passes 135/135 on `3b441bc` and 125/125 on `e1d4bca` (the test section is skipped there).
+Supax runs `sultanc test --lang=<ar|en> --package-graph=<graph> [--filter=<text>] [--list] [--target …] [--release] <file>` once per target: the library's root file and each of its modules that no other module imports (when it leads to tests not run yet), each program, and each `tests/*.sn`. For a package with `[lib]`, `tests/` is outside the library's `source_root`, so Supax writes `build/supax/test-graph.toml`: the same graph with an extra root package (`id = "<root> tests"`, `source_root = <project>/tests`, `name = "tests"`) and an edge from it to the library under the package's name. Status 1 from the compiler is a failed test; 2 and above stop Supax with that status. `tests/run.sh` passes 135/135 on `3b441bc` and 125/125 on `e1d4bca` (the test section is skipped there).
 
 **Fixed in `bf8eab2`:** only the root package's tests run, so a `tests/*.sn` file that imports the library no longer runs the library's tests. `tests/run.sh` checks this and passes 136/136 on `bf8eab2`.
 
