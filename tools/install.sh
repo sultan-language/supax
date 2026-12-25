@@ -61,6 +61,21 @@ mv "$LIB/library.tmp.$$" "$LIB/library"
 (cd "$ROOT" && env -u SULTANC_STD SULTANC="$BIN/sultanc" SUPAX_HOME="$HOME_DIR" "$EARLIER" build --release --locked)
 install_file "$ROOT/build/bin/supax" "$BIN/supax"
 
+# The release's install script keeps each release in ~/.supax/versions/<version>
+# and puts ~/.supax/current/bin on PATH, where `current` names one of them. Where
+# it was used, this build becomes a version of its own there, `local`, and the
+# current one; otherwise the release would still be the one that runs.
+if [[ -L "$HOME_DIR/current" ]]; then
+    PREVIOUS="$(readlink "$HOME_DIR/current")"
+    mkdir -p "$HOME_DIR/versions/local"
+    ln -sfn ../../bin "$HOME_DIR/versions/local/bin"
+    ln -sfn ../../lib/sultanc/library "$HOME_DIR/versions/local/library"
+    if [[ "$PREVIOUS" != "versions/local" ]]; then
+        ln -sfn versions/local "$HOME_DIR/current"
+        echo "current: versions/local; to go back: ln -sfn \"$PREVIOUS\" \"$HOME_DIR/current\""
+    fi
+fi
+
 echo "sultanc: $("$BIN/sultanc" --version | head -1)"
 echo "supax:   $("$BIN/supax" --version)"
 echo "installed in $HOME_DIR"
