@@ -53,6 +53,26 @@ install_file() {
 install_file "$CHECKOUT/build/sultanc" "$BIN/sultanc"
 rm -rf "$LIB/library.tmp.$$"
 cp -R "$CHECKOUT/library" "$LIB/library.tmp.$$"
+# The packages the library takes from the index go with it, in library/vendor/,
+# and its package graph names them there, as in the release's archive.
+GRAPH="$LIB/library.tmp.$$/package-graph.toml"
+if [[ -f "$GRAPH" ]]; then
+    package=""
+    while IFS= read -r line; do
+        case "$line" in
+            'id = "'*) package="${line#id = \"}"; package="${package%\"}" ;;
+            'source_root = "../'*)
+                sources="${line#source_root = \"}"; sources="${sources%\"}"
+                vendored="$LIB/library.tmp.$$/vendor/$package"
+                mkdir -p "$vendored"
+                cp -R "$CHECKOUT/library/$(dirname "$sources")/." "$vendored"
+                rm -rf "$vendored/.git" "$vendored/.github" "$vendored/tests" "$vendored/build"
+                line="source_root = \"vendor/$package/$(basename "$sources")\"" ;;
+        esac
+        printf '%s\n' "$line"
+    done < "$GRAPH" > "$GRAPH.new"
+    mv "$GRAPH.new" "$GRAPH"
+fi
 rm -rf "$LIB/library"
 mv "$LIB/library.tmp.$$" "$LIB/library"
 

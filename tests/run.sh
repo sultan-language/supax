@@ -645,9 +645,9 @@ if (cd "$WORK/tprobe" && "$SULTANC" test --list p.sn >/dev/null 2>&1); then
     T="$WORK/tlib"; mkdir -p "$T/src" "$T/tests"
     printf '[package]\nname = "tlib"\nversion = "0.1.0"\n\n[lib]\npath = "src"\n' > "$T/Supax.toml"
     printf 'استورد tlib.a;\nاستورد tlib.b;\n' > "$T/src/tlib.sn"
-    printf 'استورد المكتبة.تدقيق.تأكد;\nعام عرف واحد(): عدد { أرجع 1; }\n@@اختبار\nعرف واحد_صحيح(): فراغ { تأكد(واحد() == 1); }\n' > "$T/src/a.sn"
-    printf 'استورد المكتبة.تدقيق.تأكد;\nعام عرف اثنان(): عدد { أرجع 2; }\n@@test\nعرف two_is_two(): فراغ { تأكد(اثنان() == 2); }\n' > "$T/src/b.sn"
-    printf 'استورد المكتبة.تدقيق.تأكد;\nاستورد tlib.b;\n@@test\nعرف from_tests_dir(): فراغ { تأكد(اثنان() == 2); }\n' > "$T/tests/outside.sn"
+    printf 'استورد المكتبة.إطلاق_الانهيار;\nعام عرف واحد(): عدد { أرجع 1; }\n@@اختبار\nعرف واحد_صحيح(): فراغ { تأكد(واحد() == 1); }\n' > "$T/src/a.sn"
+    printf 'استورد المكتبة.إطلاق_الانهيار;\nعام عرف اثنان(): عدد { أرجع 2; }\n@@test\nعرف two_is_two(): فراغ { تأكد(اثنان() == 2); }\n' > "$T/src/b.sn"
+    printf 'استورد المكتبة.إطلاق_الانهيار;\nاستورد tlib.b;\n@@test\nعرف from_tests_dir(): فراغ { تأكد(اثنان() == 2); }\n' > "$T/tests/outside.sn"
     out="$(cd "$T" && SUPAX_QUIET=0 SUPAX_LANG=en "$SX" test 2>&1)"; code=$?
     [[ $code == 0 && "$out" == *"Running lib src/tlib.sn"* && "$out" == *"PASS واحد_صحيح"* && "$out" == *"PASS two_is_two"* \
         && "$out" == *"Running test tests/outside.sn"* && "$out" == *"PASS from_tests_dir"* ]] \
@@ -666,8 +666,8 @@ if (cd "$WORK/tprobe" && "$SULTANC" test --list p.sn >/dev/null 2>&1); then
     [[ "$out" == *"tests/outside.sn"* && "$out" != *"Running lib"* ]] && ok "test --test <name> runs one tests/ file" || bad "test --test" "$out"
     out="$(cd "$T" && "$SX" test --lib --list 2>&1)"
     [[ "$out" == *"واحد_صحيح"* && "$out" == *"two_is_two"* && "$out" != *"PASS"* ]] && ok "test --lib --list lists without running" || bad "test --list" "$out"
-    printf 'استورد المكتبة.تدقيق.تأكد;\nعام عرف اثنان(): عدد { أرجع 2; }\n@@test\nعرف two_is_three(): فراغ { تأكد(اثنان() == 3); }\n' > "$T/src/b.sn"
-    printf 'استورد المكتبة.تدقيق.تأكد;\n@@test\nعرف always(): فراغ { تأكد(صواب); }\n' > "$T/tests/outside.sn"
+    printf 'استورد المكتبة.إطلاق_الانهيار;\nعام عرف اثنان(): عدد { أرجع 2; }\n@@test\nعرف two_is_three(): فراغ { تأكد(اثنان() == 3); }\n' > "$T/src/b.sn"
+    printf 'استورد المكتبة.إطلاق_الانهيار;\n@@test\nعرف always(): فراغ { تأكد(صواب); }\n' > "$T/tests/outside.sn"
     out="$(cd "$T" && SUPAX_QUIET=0 SUPAX_LANG=en "$SX" test 2>&1)"; code=$?
     [[ $code == 1 && "$out" == *"FAIL two_is_three"* && "$out" == *'to rerun pass "--lib"'* && "$out" != *"tests/outside.sn"* ]] \
         && ok "a failing test stops the run and says how to rerun it" || bad "test failure ($code)" "$out"
@@ -678,8 +678,8 @@ if (cd "$WORK/tprobe" && "$SULTANC" test --list p.sn >/dev/null 2>&1); then
     (cd "$T" && "$SX" test --test broken >/dev/null 2>&1); [[ $? == 2 ]] && ok "tests that do not build give status 2" || bad "test build error"
     P="$WORK/tbin"; mkdir -p "$P/src/bin"
     printf '[package]\nname = "tbin"\n' > "$P/Supax.toml"
-    printf 'استورد المكتبة.تدقيق.تأكد;\nعرف الرئيسية(): عدد { أرجع 0; }\n@@اختبار\nعرف في_الرئيسي(): فراغ { تأكد(صواب); }\n' > "$P/src/main.sn"
-    printf 'استورد المكتبة.تدقيق.تأكد;\nعرف الرئيسية(): عدد { أرجع 0; }\n@@test\nعرف in_tool(): فراغ { تأكد(صواب); }\n' > "$P/src/bin/tool.sn"
+    printf 'استورد المكتبة.إطلاق_الانهيار;\nعرف الرئيسية(): عدد { أرجع 0; }\n@@اختبار\nعرف في_الرئيسي(): فراغ { تأكد(صواب); }\n' > "$P/src/main.sn"
+    printf 'استورد المكتبة.إطلاق_الانهيار;\nعرف الرئيسية(): عدد { أرجع 0; }\n@@test\nعرف in_tool(): فراغ { تأكد(صواب); }\n' > "$P/src/bin/tool.sn"
     out="$(cd "$P" && SUPAX_QUIET=0 SUPAX_LANG=en "$SX" test 2>&1)"; code=$?
     [[ $code == 0 && "$out" == *"Running bin src/main.sn"* && "$out" == *"PASS في_الرئيسي"* && "$out" == *"PASS in_tool"* ]] \
         && ok "test runs the tests of every program" || bad "test programs ($code)" "$out"
@@ -689,8 +689,8 @@ if (cd "$WORK/tprobe" && "$SULTANC" test --list p.sn >/dev/null 2>&1); then
     B="$WORK/tboth"; mkdir -p "$B/src"
     printf '[package]\nname = "both"\n\n[lib]\npath = "src"\n' > "$B/Supax.toml"
     printf 'استورد both.a;\n' > "$B/src/both.sn"
-    printf 'استورد المكتبة.تدقيق.تأكد;\nعام عرف واحد(): عدد { أرجع 1; }\n@@test\nعرف lib_once(): فراغ { تأكد(واحد() == 1); }\n' > "$B/src/a.sn"
-    printf 'استورد المكتبة.تدقيق.تأكد;\nاستورد both.a;\nعرف الرئيسية(): عدد { أرجع واحد(); }\n@@test\nعرف main_own(): فراغ { تأكد(صواب); }\n' > "$B/src/main.sn"
+    printf 'استورد المكتبة.إطلاق_الانهيار;\nعام عرف واحد(): عدد { أرجع 1; }\n@@test\nعرف lib_once(): فراغ { تأكد(واحد() == 1); }\n' > "$B/src/a.sn"
+    printf 'استورد المكتبة.إطلاق_الانهيار;\nاستورد both.a;\nعرف الرئيسية(): عدد { أرجع واحد(); }\n@@test\nعرف main_own(): فراغ { تأكد(صواب); }\n' > "$B/src/main.sn"
     out="$(cd "$B" && SUPAX_LANG=en "$SX" test 2>&1)"; code=$?
     n="$(printf '%s' "$out" | grep -c 'PASS lib_once')"
     probe="$("$SULTANC" test --tests-in 2>&1 || true)"
@@ -713,7 +713,7 @@ printf 'استورد util.lib;\nعرف الرئيسية(): عدد { أرجع ث�
 printf '[package]\nname = "util"\nversion = "0.1.0"\n\n[lib]\npath = "src"\n\n[dependencies]\nmath = { path = "../math" }\n' > "$W/libs/util/Supax.toml"
 printf 'استورد math.lib;\nعام عرف ثلاثة(): عدد { أرجع واحد() + 2; }\n' > "$W/libs/util/src/lib.sn"
 HAS_TEST=0; (cd "$WORK/tprobe" && "$SULTANC" test --list p.sn >/dev/null 2>&1) && HAS_TEST=1
-[[ $HAS_TEST == 1 ]] && printf 'استورد math.lib;\nاستورد المكتبة.تدقيق.تأكد;\nعام عرف ثلاثة(): عدد { أرجع واحد() + 2; }\n@@test\nعرف three(): فراغ { تأكد(ثلاثة() == 3); }\n' > "$W/libs/util/src/lib.sn"
+[[ $HAS_TEST == 1 ]] && printf 'استورد math.lib;\nاستورد المكتبة.إطلاق_الانهيار;\nعام عرف ثلاثة(): عدد { أرجع واحد() + 2; }\n@@test\nعرف three(): فراغ { تأكد(ثلاثة() == 3); }\n' > "$W/libs/util/src/lib.sn"
 printf 'استورد util.lib;\n' > "$W/libs/util/src/util.sn"
 printf '[package]\nname = "math"\nversion = "0.1.0"\n\n[lib]\npath = "src"\n' > "$W/libs/math/Supax.toml"
 printf 'عام عرف واحد(): عدد { أرجع 1; }\n' > "$W/libs/math/src/lib.sn"
@@ -808,7 +808,7 @@ L="$WORK/newlib"; mkdir -p "$L"
 (cd "$L" && "$SX" new مكتبتي --lib >/dev/null 2>&1 && SUPAX_LANG=en "$SX" new enlib --lib >/dev/null 2>&1)
 grep -q '^\[lib\]' "$L/مكتبتي/Supax.toml" && [[ -f "$L/مكتبتي/src/مكتبتي.sn" && -f "$L/مكتبتي/src/lib.sn" && ! -e "$L/مكتبتي/src/main.sn" ]] \
     && ok "new --lib writes [lib], the root file and src/lib.sn, and no main.sn" || bad "new --lib files" "$(ls -R "$L/مكتبتي")"
-grep -q 'استورد مكتبتي.lib;' "$L/مكتبتي/src/مكتبتي.sn" && grep -q 'import std.debug.assert;' "$L/enlib/src/lib.sn" \
+grep -q 'استورد مكتبتي.lib;' "$L/مكتبتي/src/مكتبتي.sn" && grep -q 'import std.panicking;' "$L/enlib/src/lib.sn" \
     && ok "new --lib follows the message language" || bad "new --lib language"
 "$SULTANC" fmt --check "$L/مكتبتي/src" "$L/enlib/src" >/dev/null 2>&1 && ok "the --lib template is formatted" || bad "new --lib format"
 mkdir -p "$L/initlib"; (cd "$L/initlib" && "$SX" init --lib >/dev/null 2>&1)
@@ -839,7 +839,7 @@ out="$(cd "$D/mylib" && SUPAX_LANG=en "$SX" tree 2>&1)"
 [[ "$out" == *"[dev-dependencies]"*"helper"* && "$out" == *"other"* ]] && ok "tree shows dev-dependencies under their own heading" || bad "tree dev" "$out"
 if [[ $HAS_TEST == 1 ]]; then
     mkdir -p "$D/mylib/tests"
-    printf 'import std.debug.assert;\nimport mylib.lib;\nimport helper.lib;\nimport other.lib;\n\n@@test\ndef uses_both(): unit {\n    assert(add(seven(), eight()) == 15);\n}\n' > "$D/mylib/tests/it.sn"
+    printf 'import std.panicking;\nimport mylib.lib;\nimport helper.lib;\nimport other.lib;\n\n@@test\ndef uses_both(): unit {\n    assert(add(seven(), eight()) == 15);\n}\n' > "$D/mylib/tests/it.sn"
     out="$(cd "$D/mylib" && SUPAX_QUIET=0 SUPAX_LANG=en "$SX" test 2>&1)"; code=$?
     [[ $code == 0 && "$out" == *"PASS adds_two_numbers"* && "$out" == *"PASS uses_both"* ]] \
         && ok "tests/ can import dev-dependencies and dependencies" || bad "tests/ dev ($code)" "$out"
@@ -848,7 +848,7 @@ if [[ $HAS_TEST == 1 ]]; then
     [[ $code != 0 && "$out" == *"SULTANC-MODULE-NOT-FOUND"* ]] && ok "a file in src/ cannot import a dev-dependency" || bad "src dev import ($code)" "$out"
     cp "$D/lib.sn.bak" "$D/mylib/src/lib.sn"
     (cd "$D" && SUPAX_LANG=en "$SX" new binapp >/dev/null 2>&1); (cd "$D/binapp" && "$SX" add helper --path ../helper --dev >/dev/null 2>&1)
-    mkdir -p "$D/binapp/tests"; printf 'import std.debug.assert;\nimport helper.lib;\n\n@@test\ndef bin_side(): unit {\n    assert(seven() == 7);\n}\n' > "$D/binapp/tests/t.sn"
+    mkdir -p "$D/binapp/tests"; printf 'import std.panicking;\nimport helper.lib;\n\n@@test\ndef bin_side(): unit {\n    assert(seven() == 7);\n}\n' > "$D/binapp/tests/t.sn"
     out="$(cd "$D/binapp" && SUPAX_QUIET=0 SUPAX_LANG=en "$SX" test 2>&1)"; code=$?
     [[ $code == 0 && "$out" == *"PASS bin_side"* ]] && ok "a package without [lib]: tests/ can import dev-dependencies" || bad "bin tests/ dev ($code)" "$out"
 else
@@ -873,7 +873,7 @@ H="$WORK/whole"; mkdir -p "$H/src/parts"
 printf '[package]\nname = "whole"\nversion = "0.1.0"\n\n[package.names]\nar = "كاملة"\n\n[lib]\npath = "src/whole.sn"\n' > "$H/Supax.toml"
 printf 'module wrong { ar: خاطئة };\nmodule unused { ar: زائدة };\nmodule choice { ar: اختيار };\nmodule other { ar: أخرى };\n' > "$H/src/whole.sn"
 printf 'import "parts/part.sn";\n\npublic def wrong(): int { return "text"; }\npublic def four(): int { return part() * 2; }\n' > "$H/src/wrong.sn"
-printf '// import whole.wrong;\nimport std.text.number;\n\npublic def two(): int { return 2; }\n' > "$H/src/unused.sn"
+printf '// import whole.wrong;\nimport std.string.number;\n\npublic def two(): int { return 2; }\n' > "$H/src/unused.sn"
 printf '@@تكوين(target_os = "windows")\nاستورد كاملة.أخرى;\nimport whole.unused;\n\npublic def five(): int { return two() + 3; }\n' > "$H/src/choice.sn"
 printf 'public def part(): int { return 2; }\npublic def broken(): int { return "part"; }\n' > "$H/src/parts/part.sn"
 printf 'public def other(): int { return "other"; }\n' > "$H/src/other.sn"
@@ -893,8 +893,8 @@ rm "$H/src/main.sn"; printf 'import "parts/part.sn";\n\npublic def four(): int {
 out="$(cd "$H" && SUPAX_LANG=en "$SX" check 2>&1)"; code=$?
 [[ $code == 0 && "$out" == *"unused import"*"src/unused.sn:2:"* ]] && ok "and its warnings when there is no error" || bad "check library warnings ($code)" "$out"
 if (cd "$WORK/tprobe" && "$SULTANC" test --list p.sn >/dev/null 2>&1); then
-    printf 'import std.debug.assert;\n\npublic def two(): int { return 2; }\n\n@@test\ndef two_is_two(): unit { assert(two() == 2); }\n' > "$H/src/unused.sn"
-    printf 'import whole.unused;\nimport std.debug.assert;\n\npublic def six(): int { return two() * 3; }\n\n@@test\ndef six_is_six(): unit { assert(six() == 6); }\n' > "$H/src/second.sn"
+    printf 'import std.panicking;\n\npublic def two(): int { return 2; }\n\n@@test\ndef two_is_two(): unit { assert(two() == 2); }\n' > "$H/src/unused.sn"
+    printf 'import whole.unused;\nimport std.panicking;\n\npublic def six(): int { return two() * 3; }\n\n@@test\ndef six_is_six(): unit { assert(six() == 6); }\n' > "$H/src/second.sn"
     out="$(cd "$H" && SUPAX_LANG=en "$SX" test 2>&1)"; code=$?
     [[ $code == 0 && "$(grep -c 'PASS two_is_two' <<< "$out")" == 1 && "$(grep -c 'PASS six_is_six' <<< "$out")" == 1 ]] && ok "test runs the tests of every module once" || bad "test library modules ($code)" "$out"
 else
@@ -942,7 +942,7 @@ if [[ $HAS_TEST == 1 ]]; then
 else
     ok "test passes --message-format (skipped: no sultanc test)"
 fi
-printf 'import std.process.argument_count;\n\ndef main(): int {\n    return argument_count() as int;\n}\n' > "$M/app/src/main.sn"
+printf 'import std.env.argument_count;\n\ndef main(): int {\n    return argument_count() as int;\n}\n' > "$M/app/src/main.sn"
 (cd "$M/app" && "$SX" run -- --color=never --quiet >/dev/null 2>&1); [[ $? == 3 ]] \
     && ok "options after -- go to the program, not to Supax" || bad "args after --"
 
@@ -1107,7 +1107,7 @@ out="$(cd "$W" && SUPAX_LANG=en "$SX" fmt --check 2>&1)"; code=$?
 if [[ $HAS_TEST == 1 ]]; then
     for m in one two three; do
         value=true; [[ $m == one ]] && value=false
-        printf 'import std.debug.assert;\n\ndef main(): int {\n    return 0;\n}\n\n@@test\ndef of_%s(): unit {\n    assert(%s);\n}\n' $m $value > "$W/$m/src/main.sn"
+        printf 'import std.panicking;\n\ndef main(): int {\n    return 0;\n}\n\n@@test\ndef of_%s(): unit {\n    assert(%s);\n}\n' $m $value > "$W/$m/src/main.sn"
     done
     out="$(cd "$W" && SUPAX_LANG=en "$SX" test --no-fail-fast 2>&1)"; code=$?
     [[ $code == 1 && "$out" == *"FAIL of_one"* && "$out" == *"PASS of_two"* && "$out" == *"PASS of_three"* ]] \
@@ -1473,13 +1473,13 @@ expect_ok "build --examples builds them all" bash -c "cd '$E' && '$SX' build --e
 expect_ok "check --example checks one" bash -c "cd '$E' && '$SX' check --example plain"
 expect_fail "an unknown example lists the examples" 'no example named "nope". Examples: draw, plain' bash -c "cd '$E' && SUPAX_LANG=en '$SX' run --example nope"
 if [[ $HAS_TEST == 1 ]]; then
-    printf 'import std.debug.assert;\n\n@@test\ndef fine(): unit {\n    assert(true);\n}\n' > "$E/tests/t.sn"
+    printf 'import std.panicking;\n\n@@test\ndef fine(): unit {\n    assert(true);\n}\n' > "$E/tests/t.sn"
     rm -rf "$E/build"; out="$(cd "$E" && SUPAX_LANG=en "$SX" test 2>&1)"; code=$?
     [[ $code == 0 && "$out" == *"PASS fine"* && -x "$E/build/examples/draw" ]] && ok "test builds the examples" || bad "test builds examples ($code)" "$out"
     printf 'import shapes.lib;\n\ndef main(): int {\n    return gone();\n}\n' > "$E/examples/plain.sn"
     expect_fail "test fails when an example does not compile" "gone" bash -c "cd '$E' && SUPAX_LANG=en '$SX' test"
     expect_ok "test --test builds no example" bash -c "cd '$E' && '$SX' test --test t"
-    printf 'import std.debug.assert;\n\ndef main(): int {\n    return 0;\n}\n\n@@test\ndef inside(): unit {\n    assert(true);\n}\n' > "$E/examples/plain.sn"
+    printf 'import std.panicking;\n\ndef main(): int {\n    return 0;\n}\n\n@@test\ndef inside(): unit {\n    assert(true);\n}\n' > "$E/examples/plain.sn"
     out="$(cd "$E" && SUPAX_LANG=en "$SX" test --example plain 2>&1)"; [[ "$out" == *"PASS inside"* && "$out" != *"PASS fine"* ]] && ok "test --example runs the tests in an example" || bad "test --example" "$out"
 else
     for n in 1 2 3 4; do ok "examples and tests (skipped: no sultanc test)"; done
@@ -1490,7 +1490,7 @@ out="$(cd "$E" && "$SX" fmt --check 2>&1)"; [[ "$out" == *"examples/plain.sn"* ]
 # --- package values in the environment of what Supax runs --------------------------------------------------
 cat > "$E/examples/env.sn" <<'SN'
 استورد المكتبة.بيئة.بيئة_العمل;
-استورد المكتبة.دخ.اطبع_سطر;
+استورد المكتبة.دخ.دخ_قياسي.اطبع_سطر;
 
 عرف اعرض(الاسم: نص): فراغ {
     طابق متغير_بيئة(&الاسم) مع
@@ -1633,7 +1633,7 @@ expect_fail "--jobs 0 is refused" '--jobs' bash -c "cd '$J' && SUPAX_LANG=en '$S
 printf 'def main(): int {\n    return 3;\n}\n' > "$J/src/bin/p3.sn"
 
 # --- bench ---
-mkdir -p "$A/benches"; manifest "$A" '[dev-dependencies]\ncore1 = "1"\n'; printf 'import core1.lib;\nimport std.io.println;\n\ndef main(): int {\n    println("measured");\n    return v_core1() - 1;\n}\n' > "$A/benches/speed.sn"
+mkdir -p "$A/benches"; manifest "$A" '[dev-dependencies]\ncore1 = "1"\n'; printf 'import core1.lib;\nimport std.io.stdio.println;\n\ndef main(): int {\n    println("measured");\n    return v_core1() - 1;\n}\n' > "$A/benches/speed.sn"
 printf 'def main(): int {\n    return 4;\n}\n' > "$A/benches/bad.sn"
 out="$(loud "$A" bench --bench speed -v)"; code=$?; [[ $code == 0 && "$out" == *' -O3 '* && "$out" == *measured* && -x "$A/build/benches/speed" ]] && ok "bench builds a file in benches/ optimized and runs it" || bad "bench ($code)" "$out"
 out="$(on "$A" bench)"; code=$?; [[ $code == 4 && "$out" == *'"bad" failed'* ]] && ok "bench stops at the first that fails" || bad "bench failure ($code)" "$out"

@@ -584,6 +584,6 @@ supax build --release
 SULTANC=sultanc SUPAX=supax bash tests/run.sh
 ```
 
-Supax needs `git` in `PATH` and a SultanC whose standard library no longer has the modules that became packages (`std.toml`, `std.version` and the rest), or a newer one, from `SULTANC` or from `PATH`.
+Supax needs `git` in `PATH` and a SultanC whose standard library is a workspace of packages (`library/core`, `library/alloc`, `library/std` and the rest), or a newer one, from `SULTANC` or from `PATH`.
 
 An earlier Supax builds this one, as it builds any project: it fetches the packages `Supax.lock` pins and keeps them in its cache. SultanC's archives have one beside the compiler, and a SultanC checkout has the released one in `build/packages/supax` after its build. The installers use that one unless `SUPAX` names another.

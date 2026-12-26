@@ -44,7 +44,7 @@ utils = { path = "../utils" }
 <td valign="top">
 
 ```
-import std.io.println;
+import std.io.stdio.println;
 
 def main(): int {
     println("Hello from SultanC");
@@ -126,7 +126,7 @@ supax build --release
 bash tests/run.sh
 ```
 
-Supax needs `git` and a SultanC whose standard library no longer has the modules that became packages (`std.toml`, `std.version` and the rest), or a newer one. An earlier Supax builds this one like any project: the one of an installed SultanC, or of a built SultanC checkout (`build/packages/supax`).
+Supax needs `git` and a SultanC whose standard library is a workspace of packages (`library/core`, `library/alloc`, `library/std` and the rest), or a newer one. An earlier Supax builds this one like any project: the one of an installed SultanC, or of a built SultanC checkout (`build/packages/supax`).
 
 <br>
 

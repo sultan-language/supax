@@ -110,6 +110,12 @@ The checkpoint also adds a compilation cache (`compiler/driver/compile_cache.sn`
 
 Since this checkpoint the binding keyword is `ليكن`, and `دع` has no deprecated alias: the compiler rejects it. Supax's Arabic sources and docs were rewritten with the compiler's lexer-based tool, `tools/rename/rename_tokens.py --wave 8` (`دع` → `ليكن`): 1269 keyword tokens; strings, comments and longer identifiers were left alone. The tool skips folders named `build`, so `src/build/*.sn` was passed by file. Supax therefore needs `final8` or newer; on `final2` it stops with `SULTANC-PARSE-SYNTAX` at the first `ليكن`. Apart from the rename, the compiler's command line, package graph and std location are unchanged. The D1 row below keeps `دع`, as it was reported.
 
+### The standard library as a workspace of packages
+
+The library is now one package per folder (`library/core`, `library/alloc`, `library/std`, `library/proc_macro`, `library/test`), and its modules have new paths. A program sees `std`, `alloc`, `core`, `proc_macro` and `test`. The graph Supax writes has the same form.
+
+What `supax new` writes follows the new paths: `std.io.stdio.println` and `المكتبة.دخ.دخ_قياسي.اطبع_سطر` in a program, `std.panicking` and `المكتبة.إطلاق_الانهيار` in a library with a test. Its own sources import the new paths too, so Supax needs a SultanC with this library.
+
 ### The modules that left the standard library
 
 Nothing in the contract changed. Supax imported six modules that are packages now; it takes them from the index like any project:
